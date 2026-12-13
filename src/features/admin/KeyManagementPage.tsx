@@ -3,11 +3,14 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AdminDialog } from './DeviceDialogs'
 import { formatAdminTime } from './adminData'
+import { AndroidPublisherAccess } from './AndroidPublisherAccess'
+import { defaultAndroidAppId, useAndroidApps, useAndroidPublisher } from './androidApiClient'
+import type { AndroidApp } from './androidApiClient'
 import styles from './KeyManagementPage.module.css'
 import workspace from './AdminWorkspace.module.css'
 
-type ManagedKey = { id: string; label: string; cs: string; expiresAt: string; revision: number }
-type KeyDraft = { label: string; cs: string; expiresAt: string; uname?: string }
+type ManagedKey = { id: string; label: string; appId: string; cs: string; expiresAt: string; revision: number }
+type KeyDraft = { label: string; appId: string; cs: string; expiresAt: string; uname?: string }
 type KeyAction = { kind: 'create' } | { kind: 'edit' | 'delete'; key: ManagedKey }
 type KeyPayload = KeyDraft | (KeyDraft & { id: string; revision: number }) | { id: string; revision: number }
 
@@ -16,11 +19,14 @@ const onStaticPages = import.meta.env.BASE_URL !== '/'
 const dayMs = 86_400_000
 const vietnamOffset = 7 * 3_600_000
 
-async function requestKeys(method = 'GET', body?: KeyPayload, signal?: AbortSignal) {
+async function requestKeys(token: string, method = 'GET', body?: KeyPayload, signal?: AbortSignal) {
+  const headers = new Headers()
+  if (token) headers.set('Authorization', 'Bearer ' + token)
+  if (body) headers.set('Content-Type', 'application/json')
   const response = await fetch('/api/admin/keys', {
     method,
     cache: 'no-store',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
     signal,
   })
@@ -35,11 +41,12 @@ function localDateInput(date: number) {
   return new Date(date + vietnamOffset).toISOString().slice(0, 16)
 }
 
-function KeyEditor({ record, busy, error, onClose, onSave }: {
-  record?: ManagedKey; busy: boolean; error: string; onClose: () => void; onSave: (draft: KeyDraft) => void
+function KeyEditor({ record, scopes, busy, error, onClose, onSave }: {
+  record?: ManagedKey; scopes: AndroidApp[] | null; busy: boolean; error: string; onClose: () => void; onSave: (draft: KeyDraft) => void
 }) {
   const originalDate = record ? localDateInput(Date.parse(record.expiresAt)) : ''
   const [label, setLabel] = useState(record?.label ?? '')
+  const [appId, setAppId] = useState(record?.appId ?? defaultAndroidAppId)
   const [cs, setCs] = useState(record?.cs ?? '')
   const [uname, setUname] = useState('')
   const [expiry, setExpiry] = useState(originalDate || localDateInput(Date.now() + 30 * dayMs))
@@ -54,7 +61,7 @@ function KeyEditor({ record, busy, error, onClose, onSave }: {
     const date = Date.parse(`${expiry}+07:00`)
     if (!Number.isFinite(date)) return
     onSave({
-      label, cs: cs.trim(),
+      label, appId, cs: cs.trim(),
       expiresAt: record && expiry === originalDate ? record.expiresAt : new Date(date).toISOString(),
       ...(uname !== '' ? { uname } : {}),
     })
@@ -73,6 +80,12 @@ function KeyEditor({ record, busy, error, onClose, onSave }: {
             <button className="button button--secondary" type="button" disabled={busy} onClick={generateKey}>Tạo ngẫu nhiên</button>
           </div>
         </div>
+        {scopes && <label>Phạm vi key
+          <select className={styles.input} value={appId} onChange={(event) => setAppId(event.target.value)}>
+            {scopes.map((app) => <option key={app.appId} value={app.appId}>{app.title} ({app.appId})</option>)}
+            <option value="*">Dùng chung (*)</option>
+          </select>
+        </label>}
         <label>UUID v3 của thiết bị
           <input className={styles.input} value={cs} maxLength={36} required={Boolean(record?.cs)} autoComplete="off" spellCheck={false} onChange={(event) => setCs(event.target.value)} placeholder={record?.cs ? 'Giá trị cs do Android client tạo' : 'Có thể để trống'} />
         </label>
@@ -92,6 +105,9 @@ function KeyEditor({ record, busy, error, onClose, onSave }: {
 }
 
 export function KeyManagementPage() {
+  const token = useAndroidPublisher((state) => state.token)
+  const { data: modData } = useAndroidApps()
+  const scopes = token && modData?.authorized ? modData.apps : null
   const [keys, setKeys] = useState<ManagedKey[] | null>(null)
   const [action, setAction] = useState<KeyAction | null>(null)
   const [busy, setBusy] = useState(!onStaticPages)
@@ -103,7 +119,7 @@ export function KeyManagementPage() {
     setBusy(true)
     setError('')
     try {
-      const records = await requestKeys('GET', undefined, signal)
+      const records = await requestKeys(token, 'GET', undefined, signal)
       if (!signal?.aborted) setKeys(records)
     } catch (failure) {
       if (!signal?.aborted) {
@@ -115,7 +131,7 @@ export function KeyManagementPage() {
     } finally {
       if (!signal?.aborted) setBusy(false)
     }
-  }, [])
+  }, [token])
 
   useEffect(() => {
     if (onStaticPages) return
@@ -141,7 +157,7 @@ export function KeyManagementPage() {
     setNotice('')
 
     try {
-      const records = await requestKeys(method, body)
+      const records = await requestKeys(token, method, body)
       setKeys(records)
       setIssuedKey('uname' in body ? body.uname ?? '' : '')
       setNotice(method === 'POST' ? 'Đã thêm key.' : method === 'PATCH' ? 'Đã cập nhật key.' : 'Đã xóa key.')
@@ -182,6 +198,7 @@ export function KeyManagementPage() {
             <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { void loadKeys() }}><RefreshCw size={14} aria-hidden="true" /> Làm mới</button>
           )}
         </div>
+        {!onStaticPages && modData?.publishingConfigured && <AndroidPublisherAccess configured />}
         {error && !action && <p role="alert" className={styles.error}>{error}</p>}
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
         {issuedKey && <div className={styles.issued}>
@@ -191,12 +208,13 @@ export function KeyManagementPage() {
         </div>}
         <div className={workspace.tableScroll} role="region" aria-label="Bảng quản lý key" tabIndex={0}>
           <table className={workspace.table}>
-            <thead><tr><th scope="col">Tên key</th><th scope="col">UUID thiết bị</th><th scope="col">Hết hạn</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
+            <thead><tr><th scope="col">Tên key</th><th scope="col">Phạm vi</th><th scope="col">UUID thiết bị</th><th scope="col">Hết hạn</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
             <tbody>
               {keys?.length ? keys.map((record) => {
                 const expired = Date.parse(record.expiresAt) <= Date.now()
                 return <tr key={record.id}>
                   <td><strong>{record.label || 'Key không ghi chú'}</strong></td>
+                  <td><code>{record.appId}</code></td>
                   <td>{record.cs ? <code>{record.cs}</code> : 'Chưa liên kết'}</td>
                   <td className={workspace.nowrap}>{formatAdminTime(Date.parse(record.expiresAt))}</td>
                   <td><span className={workspace.status} data-locked={expired}>{expired ? 'Hết hạn' : 'Hiệu lực'}</span></td>
@@ -205,7 +223,7 @@ export function KeyManagementPage() {
                     <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => startAction({ kind: 'delete', key: record })}><Trash2 size={14} aria-hidden="true" /> Xóa</button>
                   </div></td>
                 </tr>
-              }) : <tr><td className={workspace.empty} colSpan={5}>
+              }) : <tr><td className={workspace.empty} colSpan={6}>
                 {onStaticPages ? 'Danh sách key được quản lý trên Vercel.' : busy ? 'Đang tải danh sách key…' : keys ? 'Chưa có key nào.' : 'Danh sách key chưa tải được.'}
               </td></tr>}
             </tbody>
@@ -213,8 +231,8 @@ export function KeyManagementPage() {
         </div>
       </section>
 
-      {action?.kind === 'create' && <KeyEditor busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('POST', draft) }} />}
-      {action?.kind === 'edit' && <KeyEditor key={action.key.id} record={action.key} busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('PATCH', { ...draft, id: action.key.id, revision: action.key.revision }) }} />}
+      {action?.kind === 'create' && <KeyEditor scopes={scopes} busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('POST', draft) }} />}
+      {action?.kind === 'edit' && <KeyEditor key={action.key.id} record={action.key} scopes={scopes} busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('PATCH', { ...draft, id: action.key.id, revision: action.key.revision }) }} />}
       {action?.kind === 'delete' && <AdminDialog title="Xóa key" onClose={closeAction} busy={busy}>
         <p className={workspace.dialogIntro}>Key <strong>{action.key.label || 'không ghi chú'}</strong> sẽ mất hiệu lực xác thực Android sau khi xóa.</p>
         {error && <p role="alert" className={styles.error}>{error}</p>}

@@ -1,7 +1,10 @@
 // @ts-check
-import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { getManagedKeyStoreConfig, hashAndroidKey, isDeviceUuid, parseExpiration, readManagedKeys, saveManagedKeys } from '../../server/androidKeys.js'
+import { hashAndroidKey, isDeviceUuid, parseExpiration, readManagedKeys, saveManagedKeys } from '../../server/androidKeys.js'
+import { defaultAndroidAppId, isAndroidKeyScope, readAndroidApps } from '../../server/androidApps.js'
+import { canPublishAndroid } from '../../server/androidPublisher.js'
+import { getManagedKeyStoreConfig } from '../../server/androidRedis.js'
+import { readJsonBody } from '../../server/readJsonBody.js'
 
 const maxBodyBytes = 8 * 1024
 const methods = ['GET', 'POST', 'PATCH', 'DELETE']
@@ -19,45 +22,17 @@ function reply(response, status, body) {
   response.end(JSON.stringify(body))
 }
 
-/** @param {AdminRequest} request */
-async function readJson(request) {
-  const type = request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase()
-  if (type !== 'application/json' || Number(request.headers['content-length']) > maxBodyBytes) return null
-
-  /** @type {unknown} */
-  let body = request.body
-  if (body === undefined) {
-    /** @type {Buffer[]} */
-    const chunks = []
-    let size = 0
-    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-      const bytes = Buffer.from(chunk)
-      size += bytes.byteLength
-      if (size > maxBodyBytes) return null
-      chunks.push(bytes)
-    }
-    body = Buffer.concat(chunks, size)
-  }
-
-  if (typeof body === 'string' || Buffer.isBuffer(body)) {
-    if (Buffer.byteLength(body) > maxBodyBytes) return null
-    body = JSON.parse(body.toString())
-  }
-
-  return body && typeof body === 'object' && !Array.isArray(body)
-    ? /** @type {Record<string, unknown>} */ (body) : null
-}
-
 /** @param {ManagedKey[]} keys */
 function present(keys) {
-  return keys.map(({ id, label, cs, expiresAt, revision }) => ({
-    id, label, cs, expiresAt: new Date(expiresAt).toISOString(), revision,
+  return keys.map(({ id, label, appId, cs, expiresAt, revision }) => ({
+    id, label, appId, cs, expiresAt: new Date(expiresAt).toISOString(), revision,
   }))
 }
 
 /** @param {Record<string, unknown>} body @param {ManagedKey | undefined} existing */
 function makeKey(body, existing) {
-  const { label, cs = '', expiresAt, uname } = body
+  const { label, cs = '', expiresAt, uname, appId = existing?.appId ?? defaultAndroidAppId } = body
+  if (!isAndroidKeyScope(appId)) return null
   const expiration = parseExpiration(expiresAt)
   if (typeof label !== 'string' || label.trim().length > 80 || typeof cs !== 'string' || expiration === null) return null
   const device = cs.trim()
@@ -67,7 +42,7 @@ function makeKey(body, existing) {
   const keySha256 = typeof uname === 'string' ? hashAndroidKey(uname) : existing?.keySha256
   if (!keySha256) return null
   return {
-    id: existing?.id ?? randomUUID(), keySha256, label: label.trim(), cs: device.toLowerCase(), expiresAt: expiration,
+    id: existing?.id ?? randomUUID(), keySha256, appId, label: label.trim(), cs: device.toLowerCase(), expiresAt: expiration,
     revision: (existing?.revision ?? 0) + 1,
   }
 }
@@ -86,14 +61,20 @@ export default async function handler(request, response) {
       return reply(response, 503, { error: 'Chưa kết nối kho lưu trữ key trên Vercel.' })
     }
 
-    if (method === 'GET') return reply(response, 200, { keys: present((await readManagedKeys()).keys) })
+    const publisher = canPublishAndroid(request.headers.authorization)
+    /** @param {ManagedKey[]} keys */
+    const visibleKeys = (keys) => present(publisher ? keys : keys.filter(({ appId }) => appId === defaultAndroidAppId))
+    if (method === 'GET') return reply(response, 200, { keys: visibleKeys((await readManagedKeys()).keys) })
 
-    const body = await readJson(request).catch(() => null)
+    const body = await readJsonBody(request, maxBodyBytes).catch(() => null)
     if (!body) return reply(response, 400, { error: 'Dữ liệu yêu cầu không hợp lệ.' })
 
     const { snapshot, keys } = await readManagedKeys()
     const existing = method === 'POST' ? undefined : keys.find(({ id }) => id === body.id)
     if (method !== 'POST' && !existing) return reply(response, 404, { error: 'Không tìm thấy key.' })
+    if (existing && existing.appId !== defaultAndroidAppId && !publisher) {
+      return reply(response, 403, { error: 'Cần mã phát hành để quản lý key của bản mod này.' })
+    }
     if (existing && body.revision !== existing.revision) {
       return reply(response, 409, { error: 'Key đã được cập nhật. Hãy làm mới danh sách.' })
     }
@@ -103,6 +84,12 @@ export default async function handler(request, response) {
     if (method !== 'DELETE') {
       const record = makeKey(body, existing)
       if (!record) return reply(response, 400, { error: 'Kiểm tra lại key, UUID v3 của thiết bị và ngày hết hạn.' })
+      if (record.appId !== defaultAndroidAppId) {
+        if (!publisher) return reply(response, 403, { error: 'Cần mã phát hành để cấp key cho phạm vi này.' })
+        if (record.appId !== '*' && !(await readAndroidApps()).apps.some(({ appId }) => appId === record.appId)) {
+          return reply(response, 400, { error: 'Không tìm thấy bản mod cho key này.' })
+        }
+      }
       if (others.some(({ keySha256 }) => keySha256 === record.keySha256)) {
         return reply(response, 409, { error: 'Key này đã tồn tại.' })
       }
@@ -112,7 +99,7 @@ export default async function handler(request, response) {
     if (!await saveManagedKeys(snapshot, next)) {
       return reply(response, 409, { error: 'Danh sách vừa thay đổi. Hãy làm mới và thử lại.' })
     }
-    return reply(response, method === 'POST' ? 201 : 200, { keys: present(next) })
+    return reply(response, method === 'POST' ? 201 : 200, { keys: visibleKeys(next) })
   } catch (error) {
     console.error('[android-admin] Key operation failed.', error instanceof Error ? error.name : 'UnknownError')
     if (!response.headersSent && !response.destroyed) return reply(response, 503, { error: 'Kho lưu trữ key chưa sẵn sàng.' })

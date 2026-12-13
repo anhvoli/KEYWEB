@@ -1,10 +1,10 @@
 // @ts-check
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
+import { androidLibraryLimit, defaultAndroidAppId, isAndroidAppId, isArm64Library, readActiveLibrary, readAndroidApps, usesLegacyLibrary } from '../server/androidApps.js'
 
 const formContentType = 'application/x-www-form-urlencoded'
 const formLimit = 4 * 1024
-const libraryLimit = 3 * 1024 * 1024
 const dayInMs = 86_400_000
 const sha256Pattern = /^[a-f\d]{64}$/i
 const uuidV3Pattern = /^[a-f\d]{8}-[a-f\d]{4}-3[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i
@@ -15,13 +15,12 @@ const uuidV3Pattern = /^[a-f\d]{8}-[a-f\d]{4}-3[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\
 /** @typedef {{ status: 'abc'; Lib: string; Dias: string; check: '1' }} AuthSuccess */
 /** @typedef {{ status: 'fail'; reason: string }} AuthFailure */
 
-/** @param {AuthResponse} response @param {number} status @param {AuthSuccess | AuthFailure} body */
-function reply(response, status, body) {
+/** @param {AuthResponse} response @param {AuthSuccess | AuthFailure} body */
+function reply(response, body) {
   const json = JSON.stringify(body)
-  response.statusCode = status
+  response.statusCode = 200
   response.setHeader('Content-Type', 'application/json')
   response.setHeader('Cache-Control', 'no-store')
-  if (status === 405) response.setHeader('Allow', 'POST')
   response.end(json)
 }
 
@@ -109,18 +108,13 @@ async function readLibrary() {
   if (process.env.ANDROID_AUTH_LIB_TOKEN) headers.set('Authorization', `Bearer ${process.env.ANDROID_AUTH_LIB_TOKEN}`)
   const artifact = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(8000) })
 
-  if (!artifact.ok || Number(artifact.headers.get('content-length')) > libraryLimit) {
+  if (!artifact.ok || Number(artifact.headers.get('content-length')) > androidLibraryLimit) {
     void artifact.body?.cancel().catch(() => undefined)
     throw new Error('Library is unavailable or too large')
   }
 
-  const bytes = await readLimited(artifact.body, libraryLimit)
-  const isArm64Library = bytes.length >= 64
-    && bytes.readUInt32BE(0) === 0x7f454c46
-    && bytes[4] === 2 && bytes[5] === 1 && bytes[6] === 1
-    && bytes.readUInt16LE(16) === 3 && bytes.readUInt16LE(18) === 183
-
-  if (!isArm64Library || sha256(bytes) !== expectedHash.toLowerCase()) throw new Error('Library failed integrity validation')
+  const bytes = await readLimited(artifact.body, androidLibraryLimit)
+  if (!isArm64Library(bytes) || sha256(bytes) !== expectedHash.toLowerCase()) throw new Error('Library failed integrity validation')
   return bytes.toString('base64')
 }
 
@@ -128,38 +122,51 @@ async function readLibrary() {
 export default async function handler(request, response) {
   let stage = 'request'
   try {
-    if (request.method !== 'POST') return reply(response, 405, { status: 'fail', reason: 'Chỉ hỗ trợ POST.' })
+    if (request.method !== 'POST') return reply(response, { status: 'fail', reason: 'Chỉ hỗ trợ POST.' })
 
+    stage = 'app configuration'
+    const url = new URL(request.url ?? '/api/auth', 'https://shopweb.invalid')
+    const match = /^\/api\/auth\/([^/]+)\/?$/.exec(url.pathname)
+    const parameters = url.searchParams.getAll('__androidAppId')
+    const appId = match ? match[1]
+      : parameters.length === 0 ? defaultAndroidAppId : parameters.length === 1 ? parameters[0] : null
+    const app = isAndroidAppId(appId) ? (await readAndroidApps()).apps.find((item) => item.appId === appId) : null
+    if (!app?.enabled) return reply(response, { status: 'fail', reason: 'Phiên bản này đang bảo trì' })
+
+    stage = 'request'
     const credentials = await readCredentials(request)
-    if (!credentials) return reply(response, 200, { status: 'fail', reason: 'Dữ liệu xác thực không hợp lệ.' })
+    if (!credentials) return reply(response, { status: 'fail', reason: 'Dữ liệu xác thực không hợp lệ.' })
 
     stage = 'license configuration'
-    const { bindManagedKeyDevice, hasManagedKeyStore, readManagedKeys, readLegacyLicenses } = await import('../server/androidKeys.js')
+    const { bindManagedKeyDevice, keyAppliesToApp, readManagedKeys, readLegacyLicenses } = await import('../server/androidKeys.js')
+    const { hasManagedKeyStore } = await import('../server/androidRedis.js')
     const managesKeys = hasManagedKeyStore()
     const configuredLicenses = process.env.ANDROID_AUTH_LICENSES_JSON
-    if (!managesKeys && !configuredLicenses) return reply(response, 200, { status: 'fail', reason: 'Chưa cấu hình dữ liệu xác thực Android.' })
+    if (!managesKeys && !configuredLicenses) return reply(response, { status: 'fail', reason: 'Chưa cấu hình dữ liệu xác thực Android.' })
     const keySha256 = sha256(credentials.key)
     const licenses = managesKeys ? (await readManagedKeys()).keys : readLegacyLicenses(configuredLicenses ?? '[]')
-    let license = licenses.find((item) => item.keySha256 === keySha256)
-    if (!license) return reply(response, 200, { status: 'fail', reason: 'Key không hợp lệ.' })
-    if (license.expiresAt <= Date.now()) return reply(response, 200, { status: 'fail', reason: 'Key đã hết hạn.' })
-    if (license.cs && license.cs !== credentials.cs) return reply(response, 200, { status: 'fail', reason: 'Key không được liên kết với thiết bị này.' })
+    let license = licenses.find((item) => item.keySha256 === keySha256 && keyAppliesToApp(item, app.appId))
+    if (!license) return reply(response, { status: 'fail', reason: 'Key không hợp lệ.' })
+    if (license.expiresAt <= Date.now()) return reply(response, { status: 'fail', reason: 'Key đã hết hạn.' })
+    if (license.cs && license.cs !== credentials.cs) return reply(response, { status: 'fail', reason: 'Key đã được sử dụng trên thiết bị khác' })
 
     stage = 'library'
-    const library = await readLibrary()
+    const activeRelease = app.releases.find(({ id }) => id === app.activeReleaseId)
+    const library = activeRelease ? await readActiveLibrary(activeRelease) : usesLegacyLibrary(app) ? await readLibrary() : null
+    if (!library) return reply(response, { status: 'fail', reason: 'Thư viện Android chưa sẵn sàng.' })
 
     if (!license.cs) {
       stage = 'device binding'
-      const boundLicense = await bindManagedKeyDevice(keySha256, credentials.cs)
-      if (!boundLicense) return reply(response, 200, { status: 'fail', reason: 'Không thể liên kết thiết bị với key này.' })
+      const boundLicense = await bindManagedKeyDevice(keySha256, app.appId, credentials.cs)
+      if (!boundLicense) return reply(response, { status: 'fail', reason: 'Key đã được sử dụng trên thiết bị khác' })
       license = boundLicense
     }
 
     const remaining = license.expiresAt - Date.now()
-    if (remaining <= 0) return reply(response, 200, { status: 'fail', reason: 'Key đã hết hạn.' })
+    if (remaining <= 0) return reply(response, { status: 'fail', reason: 'Key đã hết hạn.' })
 
     const days = Math.ceil(remaining / dayInMs)
-    return reply(response, 200, { status: 'abc', Lib: library, Dias: `${days} ${days === 1 ? 'Day' : 'Days'}`, check: '1' })
+    return reply(response, { status: 'abc', Lib: library, Dias: `${days} ${days === 1 ? 'Day' : 'Days'}`, check: '1' })
   } catch (error) {
     console.error('[android-auth] Request failed.', { stage, type: error instanceof Error ? error.name : 'UnknownError' })
     if (response.headersSent || response.destroyed) return
@@ -167,6 +174,6 @@ export default async function handler(request, response) {
     const reason = stage === 'request' ? 'Dữ liệu xác thực không hợp lệ.'
       : stage === 'library' ? 'Thư viện Android chưa sẵn sàng.'
       : 'Cấu hình dữ liệu xác thực Android không hợp lệ.'
-    return reply(response, 200, { status: 'fail', reason })
+    return reply(response, { status: 'fail', reason })
   }
 }

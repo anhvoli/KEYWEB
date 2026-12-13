@@ -1,5 +1,7 @@
 // @ts-check
 import { createHash, randomUUID } from 'node:crypto'
+import { defaultAndroidAppId, isAndroidKeyScope } from './androidApps.js'
+import { redis } from './androidRedis.js'
 
 const redisKey = 'shopweb:android-licenses:v1'
 const hashPattern = /^[a-f\d]{64}$/i
@@ -11,7 +13,7 @@ const writeSnapshot = `
   return 1
 `
 
-/** @typedef {{ keySha256: string, cs: string, expiresAt: number }} License */
+/** @typedef {{ keySha256: string, cs: string, expiresAt: number, appId: string }} License */
 /** @typedef {License & { id: string, label: string, revision: number }} ManagedKey */
 
 /** @param {string} key */
@@ -42,64 +44,26 @@ export function readLegacyLicenses(raw) {
   const seen = new Set()
   return /** @type {unknown[]} */ (parsed).map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid license record')
-    const { keySha256, cs, expiresAt } = /** @type {Record<string, unknown>} */ (item)
+    const { keySha256, cs, expiresAt, appId = defaultAndroidAppId } = /** @type {Record<string, unknown>} */ (item)
     const expiration = parseExpiration(expiresAt)
-    if (typeof keySha256 !== 'string' || !hashPattern.test(keySha256) || !isDeviceUuid(cs) || expiration === null) {
+    if (typeof keySha256 !== 'string' || !hashPattern.test(keySha256) || !isDeviceUuid(cs) || !isAndroidKeyScope(appId) || expiration === null) {
       throw new Error('Invalid license fields')
     }
 
     const hash = keySha256.toLowerCase()
     if (seen.has(hash)) throw new Error('Duplicate license')
     seen.add(hash)
-    return { keySha256: hash, cs: cs.toLowerCase(), expiresAt: expiration }
+    return { keySha256: hash, appId, cs: cs.toLowerCase(), expiresAt: expiration }
   })
 }
 
-export function hasManagedKeyStore() {
-  const { UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, KV_REST_API_URL, KV_REST_API_TOKEN } = process.env
-  return Boolean(UPSTASH_REDIS_REST_URL || UPSTASH_REDIS_REST_TOKEN || KV_REST_API_URL || KV_REST_API_TOKEN)
-}
-
-export function getManagedKeyStoreConfig() {
-  const { UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, KV_REST_API_URL, KV_REST_API_TOKEN } = process.env
-  if (UPSTASH_REDIS_REST_URL && UPSTASH_REDIS_REST_TOKEN) {
-    return { address: UPSTASH_REDIS_REST_URL, token: UPSTASH_REDIS_REST_TOKEN }
-  }
-  if (KV_REST_API_URL && KV_REST_API_TOKEN) {
-    return { address: KV_REST_API_URL, token: KV_REST_API_TOKEN }
-  }
-  return null
-}
-
-/** @param {(string | number)[]} command @returns {Promise<unknown>} */
-async function redis(command) {
-  const config = getManagedKeyStoreConfig()
-  if (!config) throw new Error('Redis is not configured')
-  const { address, token } = config
-  const url = new URL(address)
-  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid Redis URL')
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(command),
-    cache: 'no-store',
-    redirect: 'error',
-    signal: AbortSignal.timeout(4500),
-  })
-  if (!response.ok) throw new Error('Redis request failed')
-
-  const payload = /** @type {Record<string, unknown> | null} */ (await response.json())
-  if (!payload || !Object.hasOwn(payload, 'result') || payload.error) throw new Error('Redis command failed')
-  return payload.result
-}
-
-/** @param {unknown} value @returns {value is ManagedKey} */
+/** @param {unknown} value @returns {value is Omit<ManagedKey, 'appId'> & {appId?: string}} */
 function isManagedKey(value) {
   if (!value || typeof value !== 'object') return false
   const key = /** @type {Record<string, unknown>} */ (value)
   return typeof key.id === 'string' && key.id.length > 0
     && typeof key.label === 'string' && typeof key.keySha256 === 'string' && hashPattern.test(key.keySha256)
+    && (key.appId === undefined || isAndroidKeyScope(key.appId))
     && (key.cs === '' || isDeviceUuid(key.cs)) && typeof key.expiresAt === 'number' && Number.isFinite(key.expiresAt)
     && typeof key.revision === 'number' && Number.isSafeInteger(key.revision) && key.revision > 0
 }
@@ -109,7 +73,7 @@ function parseSnapshot(snapshot) {
   if (typeof snapshot !== 'string') throw new Error('Invalid license storage')
   const parsed = /** @type {unknown} */ (JSON.parse(snapshot))
   if (!Array.isArray(parsed) || !parsed.every(isManagedKey)) throw new Error('Invalid stored licenses')
-  return { snapshot, keys: /** @type {ManagedKey[]} */ (parsed) }
+  return { snapshot, keys: parsed.map((key) => ({ ...key, appId: key.appId ?? defaultAndroidAppId })) }
 }
 
 export async function readManagedKeys() {
@@ -132,12 +96,12 @@ export async function saveManagedKeys(snapshot, keys) {
   return result === 1
 }
 
-/** @param {string} keySha256 @param {string} cs a validated, normalized device UUID */
-export async function bindManagedKeyDevice(keySha256, cs) {
+/** @param {string} keySha256 @param {string} appId @param {string} cs a validated, normalized device UUID */
+export async function bindManagedKeyDevice(keySha256, appId, cs) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { snapshot, keys } = await readManagedKeys()
     const license = keys.find((key) => key.keySha256 === keySha256)
-    if (!license || license.expiresAt <= Date.now()) return null
+    if (!license || !keyAppliesToApp(license, appId) || license.expiresAt <= Date.now()) return null
     if (license.cs) return license.cs === cs ? license : null
 
     const bound = { ...license, cs, revision: license.revision + 1 }
@@ -146,4 +110,9 @@ export async function bindManagedKeyDevice(keySha256, cs) {
   }
 
   return null
+}
+
+/** @param {License} license @param {string} appId */
+export function keyAppliesToApp(license, appId) {
+  return license.appId === '*' || license.appId === appId
 }
