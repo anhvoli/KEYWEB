@@ -8,6 +8,8 @@ import styles from './AnogsPage.module.css'
 import fields from './KeyManagementPage.module.css'
 import workspace from './AdminWorkspace.module.css'
 
+const fileNamePattern = /^libanogs(?:[-_][a-z0-9][a-z0-9.+_-]{0,39})?\.so$/i
+
 type FileMetadata = { fileName: string; size: number; sha256: string }
 type ReleaseMetadata = Omit<FileMetadata, 'size'> & { id: string; version: string; size: number | null; note: string; createdAt: string }
 type Catalog = { releases: ReleaseMetadata[]; activeId: string | null; revision: number }
@@ -57,9 +59,9 @@ export function AnogsPage() {
     setError('')
     setNotice('')
     if (!file) return
-    if (file.name.toLowerCase() !== 'libanogs.so' || file.size === 0 || file.size > 100_000_000) {
+    if (!fileNamePattern.test(file.name) || file.size === 0 || file.size > 100_000_000) {
       if (input.current) input.current.value = ''
-      setError('Chọn file libanogs.so có kích thước từ 1 byte đến 100 MB.')
+      setError('Chọn libanogs.so hoặc tên có hậu tố phiên bản như libanogs_2.1.1.so, tối đa 100 MB.')
       return
     }
 
@@ -136,7 +138,7 @@ export function AnogsPage() {
                   if (input.current) input.current.value = ''
                   void pickFile(event.dataTransfer.files[0])
                 }}>
-                  <span>Chọn hoặc kéo-thả libanogs.so</span>
+                  <span>Chọn hoặc kéo-thả file libanogs</span>
                   <input className={fields.input} ref={input} type="file" accept=".so" disabled={hashing || busy}
                     onChange={(event) => { void pickFile(event.currentTarget.files?.[0]) }} />
                 </label>

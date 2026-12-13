@@ -8,6 +8,7 @@ const catalogKey = 'shopweb:anogs:release-catalog:v1'
 const legacyKey = 'shopweb:anogs:release-metadata:v1'
 const versionPattern = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$/
 const hashPattern = /^[a-f0-9]{64}$/
+const fileNamePattern = /^libanogs(?:[-_][a-z0-9][a-z0-9.+_-]{0,39})?\.so$/i
 const maxFileSize = 100_000_000
 const replaceCatalog = `
   if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end
@@ -35,7 +36,7 @@ function isFileSize(value) {
 
 /** @param {unknown} value @returns {value is string} */
 function isFileName(value) {
-  return typeof value === 'string' && value.toLowerCase() === 'libanogs.so'
+  return typeof value === 'string' && fileNamePattern.test(value)
 }
 
 /** @param {unknown} value @returns {value is ReleaseMetadata} */
