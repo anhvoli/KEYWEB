@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, History, KeyRound, LayoutGrid, Menu, Monitor, Search, Smartphone, X } from 'lucide-react'
+import { Archive, ArrowLeft, ChevronRight, History, KeyRound, LayoutGrid, Menu, Monitor, Search, Smartphone, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
@@ -15,6 +15,7 @@ const groups = [
   ] },
   { title: 'Tích hợp', pages: [
     { label: 'API Android', path: '/admin/api-android', Icon: Smartphone },
+    { label: 'Anogs', path: '/admin/anogs', Icon: Archive },
   ] },
 ]
 
@@ -27,7 +28,7 @@ export function AdminLayout() {
   const searchInput = useRef<HTMLInputElement>(null)
   const activePath = pathname.replace(/\/+$/, '')
   const pageTitle = groups.flatMap(({ pages }) => pages).find(({ path }) => path === activePath)?.label ?? 'Quản trị'
-  const showsDemoData = activePath !== '/admin/khoa' && !activePath.startsWith('/admin/api-android')
+  const showsDemoData = activePath !== '/admin/khoa' && activePath !== '/admin/anogs' && !activePath.startsWith('/admin/api-android')
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
