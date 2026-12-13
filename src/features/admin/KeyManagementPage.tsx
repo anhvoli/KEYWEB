@@ -1,5 +1,5 @@
-import { ArrowUpRight, Clipboard, KeyRound, LogOut, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowUpRight, Clipboard, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AdminDialog } from './DeviceDialogs'
 import { formatAdminTime } from './adminData'
@@ -8,20 +8,21 @@ import workspace from './AdminWorkspace.module.css'
 
 type ManagedKey = { id: string; label: string; cs: string; expiresAt: string; revision: number }
 type KeyDraft = { label: string; cs: string; expiresAt: string; uname?: string }
-type KeyAction = { kind: 'authenticate'; next: 'list' | 'create' } | { kind: 'create' } | { kind: 'edit' | 'delete'; key: ManagedKey }
-type Connection = { token: string; keys: ManagedKey[] }
+type KeyAction = { kind: 'create' } | { kind: 'edit' | 'delete'; key: ManagedKey }
 type KeyPayload = KeyDraft | (KeyDraft & { id: string; revision: number }) | { id: string; revision: number }
 
 const hostedManager = 'https://keyweb-orcin.vercel.app/admin/khoa'
+const onStaticPages = import.meta.env.BASE_URL !== '/'
 const dayMs = 86_400_000
 const vietnamOffset = 7 * 3_600_000
 
-async function requestKeys(token: string, method = 'GET', body?: KeyPayload) {
+async function requestKeys(method = 'GET', body?: KeyPayload, signal?: AbortSignal) {
   const response = await fetch('/api/admin/keys', {
     method,
     cache: 'no-store',
-    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   })
   const result: { keys?: ManagedKey[]; error?: string } | null = await response.json().catch(() => null)
   if (!response.ok || !Array.isArray(result?.keys)) {
@@ -90,30 +91,37 @@ function KeyEditor({ record, busy, error, onClose, onSave }: {
 }
 
 export function KeyManagementPage() {
-  const [connection, setConnection] = useState<Connection | null>(null)
-  const [tokenInput, setTokenInput] = useState('')
+  const [keys, setKeys] = useState<ManagedKey[] | null>(null)
   const [action, setAction] = useState<KeyAction | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(!onStaticPages)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [issuedKey, setIssuedKey] = useState('')
-  const onStaticPages = import.meta.env.BASE_URL !== '/'
-  const keys = connection?.keys ?? []
 
-  async function connect(token: string, next?: 'list' | 'create') {
+  const loadKeys = useCallback(async (signal?: AbortSignal) => {
     setBusy(true)
     setError('')
     try {
-      const keys = await requestKeys(token)
-      setConnection({ token, keys })
-      setTokenInput('')
-      if (next) setAction(next === 'create' ? { kind: 'create' } : null)
+      const records = await requestKeys('GET', undefined, signal)
+      if (!signal?.aborted) setKeys(records)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Không mở được danh sách key.')
+      if (!signal?.aborted) {
+        setKeys(null)
+        setNotice('')
+        setIssuedKey('')
+        setError(failure instanceof Error ? failure.message : 'Không tải được danh sách key.')
+      }
     } finally {
-      setBusy(false)
+      if (!signal?.aborted) setBusy(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    if (onStaticPages) return
+    const controller = new AbortController()
+    void loadKeys(controller.signal)
+    return () => controller.abort()
+  }, [loadKeys])
 
   function startAction(next: KeyAction) {
     setError('')
@@ -122,19 +130,18 @@ export function KeyManagementPage() {
 
   function closeAction() {
     setAction(null)
-    setTokenInput('')
     setError('')
   }
 
   async function save(method: 'POST' | 'PATCH' | 'DELETE', body: KeyPayload) {
-    if (!connection) return
+    if (keys === null) return
     setBusy(true)
     setError('')
     setNotice('')
 
     try {
-      const keys = await requestKeys(connection.token, method, body)
-      setConnection({ token: connection.token, keys })
+      const records = await requestKeys(method, body)
+      setKeys(records)
       setIssuedKey('uname' in body ? body.uname ?? '' : '')
       setNotice(method === 'POST' ? 'Đã thêm key.' : method === 'PATCH' ? 'Đã cập nhật key.' : 'Đã xóa key.')
       setAction(null)
@@ -161,7 +168,7 @@ export function KeyManagementPage() {
         {onStaticPages ? (
           <a className="button button--primary" href={hostedManager}>Quản lý trên Vercel <ArrowUpRight size={16} aria-hidden="true" /></a>
         ) : (
-          <button className="button button--primary" type="button" disabled={busy} onClick={() => startAction(connection ? { kind: 'create' } : { kind: 'authenticate', next: 'create' })}>
+          <button className="button button--primary" type="button" disabled={busy || keys === null} onClick={() => startAction({ kind: 'create' })}>
             <Plus size={18} aria-hidden="true" /> Thêm key
           </button>
         )}
@@ -169,14 +176,9 @@ export function KeyManagementPage() {
 
       <section className={workspace.panel} aria-labelledby="managed-key-heading">
         <div className={workspace.panelHeader}>
-          <div><h2 id="managed-key-heading">Danh sách key</h2>{connection && <p>{keys.length} key trong kho</p>}</div>
-          {connection ? (
-            <div className={styles.actions}>
-              <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { void connect(connection.token) }}><RefreshCw size={14} aria-hidden="true" /> Làm mới</button>
-              <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { setConnection(null); setIssuedKey(''); setNotice(''); setError('') }}><LogOut size={15} aria-hidden="true" /> Đăng xuất</button>
-            </div>
-          ) : !onStaticPages && (
-            <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => startAction({ kind: 'authenticate', next: 'list' })}><KeyRound size={14} aria-hidden="true" /> Xác thực</button>
+          <div><h2 id="managed-key-heading">Danh sách key</h2>{keys && <p>{keys.length} key trong kho</p>}</div>
+          {!onStaticPages && (
+            <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { void loadKeys() }}><RefreshCw size={14} aria-hidden="true" /> Làm mới</button>
           )}
         </div>
         {error && !action && <p role="alert" className={styles.error}>{error}</p>}
@@ -190,7 +192,7 @@ export function KeyManagementPage() {
           <table className={workspace.table}>
             <thead><tr><th scope="col">Tên key</th><th scope="col">UUID thiết bị</th><th scope="col">Hết hạn</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
             <tbody>
-              {keys.length ? keys.map((record) => {
+              {keys?.length ? keys.map((record) => {
                 const expired = Date.parse(record.expiresAt) <= Date.now()
                 return <tr key={record.id}>
                   <td><strong>{record.label || 'Key không ghi chú'}</strong></td>
@@ -203,26 +205,12 @@ export function KeyManagementPage() {
                   </div></td>
                 </tr>
               }) : <tr><td className={workspace.empty} colSpan={5}>
-                {connection ? 'Chưa có key nào.' : onStaticPages ? 'Danh sách key được quản lý trên Vercel.' : 'Xác thực để xem các key đã lưu.'}
+                {onStaticPages ? 'Danh sách key được quản lý trên Vercel.' : busy ? 'Đang tải danh sách key…' : keys ? 'Chưa có key nào.' : 'Danh sách key chưa tải được.'}
               </td></tr>}
             </tbody>
           </table>
         </div>
       </section>
-
-      {action?.kind === 'authenticate' && <AdminDialog title="Xác thực quản trị" onClose={closeAction} busy={busy}>
-        <form className={workspace.dialogForm} onSubmit={(event) => { event.preventDefault(); void connect(tokenInput.trim(), action.next) }}>
-          <label>Mã quản trị
-            <input className={styles.input} type="password" autoComplete="off" required minLength={32} value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} />
-          </label>
-          <p className={styles.hint}>Dùng giá trị <code>ANDROID_ADMIN_TOKEN</code> đã cấu hình trên Vercel.</p>
-          {error && <p role="alert" className={styles.error}>{error}</p>}
-          <div className={workspace.dialogActions}>
-            <button className="button button--secondary" type="button" disabled={busy} onClick={closeAction}>Hủy</button>
-            <button className="button button--primary" type="submit" disabled={busy}>{busy ? 'Đang xác thực…' : 'Tiếp tục'}</button>
-          </div>
-        </form>
-      </AdminDialog>}
 
       {action?.kind === 'create' && <KeyEditor busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('POST', draft) }} />}
       {action?.kind === 'edit' && <KeyEditor key={action.key.id} record={action.key} busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('PATCH', { ...draft, id: action.key.id, revision: action.key.revision }) }} />}

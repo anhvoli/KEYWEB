@@ -1,6 +1,7 @@
 // @ts-check
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { isIP } from 'node:net'
 import { hashAndroidKey, isDeviceUuid, parseExpiration, readManagedKeys, saveManagedKeys } from '../../server/androidKeys.js'
 
 const maxBodyBytes = 8 * 1024
@@ -25,6 +26,16 @@ function authorized(authorization, token) {
   const provided = createHash('sha256').update(authorization.slice(7)).digest()
   const expected = createHash('sha256').update(token).digest()
   return timingSafeEqual(provided, expected)
+}
+
+/** @param {string | string[] | undefined} input */
+function canonicalIp(input) {
+  if (typeof input !== 'string') return null
+  const ip = input.trim()
+  const version = isIP(ip)
+  if (version === 4) return ip
+  if (version === 6 && !ip.includes('%')) return new URL(`https://[${ip}]`).hostname
+  return null
 }
 
 /** @param {AdminRequest} request */
@@ -85,8 +96,31 @@ export default async function handler(request, response) {
     if (!methods.includes(method)) return reply(response, 405, { error: 'Phương thức không được hỗ trợ.' })
 
     const token = process.env.ANDROID_ADMIN_TOKEN
-    if (!token || token.length < 32) return reply(response, 503, { error: 'Chưa cấu hình mã quản trị trên Vercel.' })
-    if (!authorized(request.headers.authorization, token)) return reply(response, 401, { error: 'Mã quản trị không hợp lệ.' })
+    const hasToken = Boolean(token && token.length >= 32)
+    if (!token || !hasToken || !authorized(request.headers.authorization, token)) {
+      const configuredIps = process.env.ANDROID_ADMIN_ALLOWED_IPS?.split(',').map((ip) => ip.trim()).filter(Boolean) ?? []
+      if (!configuredIps.length) {
+        const tokenAttempt = hasToken && Boolean(request.headers.authorization)
+        return tokenAttempt
+          ? reply(response, 401, { error: 'Mã quản trị không hợp lệ.' })
+          : reply(response, 503, { error: 'Hãy đặt ANDROID_ADMIN_ALLOWED_IPS trên Vercel để quản lý key từ mạng tin cậy.' })
+      }
+
+      const allowedIps = configuredIps.map(canonicalIp)
+      if (allowedIps.includes(null)) return reply(response, 503, { error: 'Danh sách IP quản trị chứa địa chỉ không hợp lệ.' })
+
+      // The ingress header is trusted only on Vercel Production, never on a plain Node server.
+      const clientIp = process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'production'
+        ? canonicalIp(request.headers['x-vercel-forwarded-for']) : null
+      if (!clientIp || !allowedIps.includes(clientIp)) {
+        return reply(response, 403, { error: 'IP của mạng hiện tại chưa được cấp quyền quản lý key.' })
+      }
+
+      // Network-based access is ambient in the browser, so require same-origin writes.
+      if (method !== 'GET' && (!request.headers.host || request.headers.origin !== `https://${request.headers.host}`)) {
+        return reply(response, 403, { error: 'Hãy thực hiện thao tác từ trang Quản lý key trên Vercel.' })
+      }
+    }
     if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
       return reply(response, 503, { error: 'Chưa kết nối kho lưu trữ key trên Vercel.' })
     }
