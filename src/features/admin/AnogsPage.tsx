@@ -142,7 +142,7 @@ export function AnogsPage() {
                   <input className={fields.input} ref={input} type="file" accept=".so" disabled={hashing || busy}
                     onChange={(event) => { void pickFile(event.currentTarget.files?.[0]) }} />
                 </label>
-                <p className={fields.hint}>Trình duyệt đọc file trên thiết bị để tính SHA-256 và kích thước. Redis lưu thông tin phiên bản.</p>
+                <p className={fields.hint}>File được đọc trên thiết bị để tính SHA-256. Thao tác lưu ghi tên, kích thước và mã băm vào danh sách.</p>
                 {hashing && <p role="status" className={fields.hint}>Đang tính SHA-256…</p>}
                 {fileMetadata && <div className={styles.preview}>
                   <strong>{fileMetadata.fileName}</strong><span>{fileMetadata.size.toLocaleString('vi-VN')} bytes</span>
@@ -155,7 +155,7 @@ export function AnogsPage() {
                   <textarea rows={3} maxLength={500} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} />
                 </label>
                 <div className={workspace.dialogActions}>
-                  <button className="button button--primary" type="submit" disabled={!fileMetadata || hashing || busy}>Lưu phiên bản</button>
+                  <button className="button button--primary" type="submit" disabled={!fileMetadata || hashing || busy}>Lưu thông tin file</button>
                 </div>
               </form>
             </section>
@@ -173,7 +173,7 @@ export function AnogsPage() {
             </div>
             <div className={workspace.tableScroll} role="region" aria-label="Bảng phiên bản Anogs" tabIndex={0}>
               <table className={`${workspace.table} ${styles.table}`}>
-                <thead><tr><th scope="col">Phiên bản</th><th scope="col">Tên file</th><th scope="col">Kích thước</th><th scope="col">SHA-256</th><th scope="col">Ngày tạo</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
+                <thead><tr><th scope="col">Phiên bản</th><th scope="col">Tên file</th><th scope="col">Kích thước</th><th scope="col">SHA-256</th><th scope="col">Ngày tạo</th><th scope="col">Trạng thái bản ghi</th><th scope="col">Thao tác</th></tr></thead>
                 <tbody>
                   {catalog?.releases.map((release) => {
                     const active = catalog.activeId === release.id
@@ -185,7 +185,9 @@ export function AnogsPage() {
                         <button className={workspace.rowAction} type="button" onClick={() => { void copyHash(release.sha256) }}><Clipboard size={14} aria-hidden="true" /> Sao chép</button>
                       </div></td>
                       <td>{formatAdminTime(Date.parse(release.createdAt))}</td>
-                      <td>{active ? <span className={workspace.status}><Check size={14} aria-hidden="true" /> Active</span> : '—'}</td>
+                      <td>{active ? (
+                        <><span className={workspace.status}><Check size={14} aria-hidden="true" /> Active</span><small>Chưa có file trên kho phát hành</small></>
+                      ) : '—'}</td>
                       <td><div className={fields.actions}>
                         <button className={workspace.rowAction} type="button" disabled={busy || active}
                           onClick={() => { void change({ operation: 'activate', id: release.id }, 'Đã đặt bản ghi Active.') }}>Kích hoạt</button>

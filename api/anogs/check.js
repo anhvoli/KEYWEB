@@ -23,7 +23,7 @@ export default async function handler(request, response) {
 
     return reply(response, 200, {
       status: 'error',
-      message: 'Bản Active chưa có file tải',
+      message: 'Bản ghi Active chưa có file trên kho phát hành',
       version: active.version,
       file_url: null,
       sha256: active.sha256,
