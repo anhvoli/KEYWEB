@@ -181,7 +181,7 @@ export function AnogsPage() {
                       <td><strong>{release.version}</strong>{release.note && <small className={styles.note}>{release.note}</small>}</td>
                       <td><code>{release.fileName}</code></td>
                       <td>{release.size === null ? 'Chưa ghi nhận' : `${release.size.toLocaleString('vi-VN')} bytes`}</td>
-                      <td><div className={styles.hash}><code>{release.sha256}</code>
+                      <td><div className={styles.hash}><code title={release.sha256}>{release.sha256}</code>
                         <button className={workspace.rowAction} type="button" onClick={() => { void copyHash(release.sha256) }}><Clipboard size={14} aria-hidden="true" /> Sao chép</button>
                       </div></td>
                       <td>{formatAdminTime(Date.parse(release.createdAt))}</td>

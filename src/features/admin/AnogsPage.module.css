@@ -10,6 +10,6 @@
 .preview code { flex-basis: 100%; overflow-wrap: anywhere; }
 .table { min-width: 900px; }
 .note { max-width: 17rem; overflow-wrap: anywhere; white-space: pre-wrap; }
-.hash { display: grid; gap: 4px; max-width: 24ch; }
-.hash code { overflow-wrap: anywhere; }
+.hash { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 24ch; max-width: 100%; }
+.hash code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hash button { justify-self: start; }
