@@ -56,14 +56,26 @@ export function readLegacyLicenses(raw) {
 }
 
 export function hasManagedKeyStore() {
-  return Boolean(process.env.UPSTASH_REDIS_REST_URL || process.env.UPSTASH_REDIS_REST_TOKEN)
+  const { UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, KV_REST_API_URL, KV_REST_API_TOKEN } = process.env
+  return Boolean(UPSTASH_REDIS_REST_URL || UPSTASH_REDIS_REST_TOKEN || KV_REST_API_URL || KV_REST_API_TOKEN)
+}
+
+export function getManagedKeyStoreConfig() {
+  const { UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, KV_REST_API_URL, KV_REST_API_TOKEN } = process.env
+  if (UPSTASH_REDIS_REST_URL && UPSTASH_REDIS_REST_TOKEN) {
+    return { address: UPSTASH_REDIS_REST_URL, token: UPSTASH_REDIS_REST_TOKEN }
+  }
+  if (KV_REST_API_URL && KV_REST_API_TOKEN) {
+    return { address: KV_REST_API_URL, token: KV_REST_API_TOKEN }
+  }
+  return null
 }
 
 /** @param {(string | number)[]} command @returns {Promise<unknown>} */
 async function redis(command) {
-  const address = process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN
-  if (!address || !token) throw new Error('Redis is not configured')
+  const config = getManagedKeyStoreConfig()
+  if (!config) throw new Error('Redis is not configured')
+  const { address, token } = config
   const url = new URL(address)
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid Redis URL')
 

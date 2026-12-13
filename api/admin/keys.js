@@ -1,7 +1,7 @@
 // @ts-check
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { hashAndroidKey, isDeviceUuid, parseExpiration, readManagedKeys, saveManagedKeys } from '../../server/androidKeys.js'
+import { getManagedKeyStoreConfig, hashAndroidKey, isDeviceUuid, parseExpiration, readManagedKeys, saveManagedKeys } from '../../server/androidKeys.js'
 
 const maxBodyBytes = 8 * 1024
 const methods = ['GET', 'POST', 'PATCH', 'DELETE']
@@ -80,7 +80,7 @@ export default async function handler(request, response) {
     if (method !== 'GET' && origin !== undefined && (!host || origin !== `https://${host}`)) {
       return reply(response, 403, { error: 'Hãy thực hiện thao tác từ trang Quản lý key trên Vercel.' })
     }
-    if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
+    if (!getManagedKeyStoreConfig()) {
       return reply(response, 503, { error: 'Chưa kết nối kho lưu trữ key trên Vercel.' })
     }
 
