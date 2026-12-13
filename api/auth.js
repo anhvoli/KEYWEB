@@ -134,19 +134,27 @@ export default async function handler(request, response) {
     if (!credentials) return reply(response, 200, { status: 'fail', reason: 'Dữ liệu xác thực không hợp lệ.' })
 
     stage = 'license configuration'
-    const { hasManagedKeyStore, readManagedKeys, readLegacyLicenses } = await import('../server/androidKeys.js')
+    const { bindManagedKeyDevice, hasManagedKeyStore, readManagedKeys, readLegacyLicenses } = await import('../server/androidKeys.js')
     const managesKeys = hasManagedKeyStore()
     const configuredLicenses = process.env.ANDROID_AUTH_LICENSES_JSON
     if (!managesKeys && !configuredLicenses) return reply(response, 200, { status: 'fail', reason: 'Chưa cấu hình dữ liệu xác thực Android.' })
     const keySha256 = sha256(credentials.key)
     const licenses = managesKeys ? (await readManagedKeys()).keys : readLegacyLicenses(configuredLicenses ?? '[]')
-    const license = licenses.find((item) => item.keySha256 === keySha256)
+    let license = licenses.find((item) => item.keySha256 === keySha256)
     if (!license) return reply(response, 200, { status: 'fail', reason: 'Key không hợp lệ.' })
     if (license.expiresAt <= Date.now()) return reply(response, 200, { status: 'fail', reason: 'Key đã hết hạn.' })
-    if (license.cs !== credentials.cs) return reply(response, 200, { status: 'fail', reason: 'Key không được liên kết với thiết bị này.' })
+    if (license.cs && license.cs !== credentials.cs) return reply(response, 200, { status: 'fail', reason: 'Key không được liên kết với thiết bị này.' })
 
     stage = 'library'
     const library = await readLibrary()
+
+    if (!license.cs) {
+      stage = 'device binding'
+      const boundLicense = await bindManagedKeyDevice(keySha256, credentials.cs)
+      if (!boundLicense) return reply(response, 200, { status: 'fail', reason: 'Không thể liên kết thiết bị với key này.' })
+      license = boundLicense
+    }
+
     const remaining = license.expiresAt - Date.now()
     if (remaining <= 0) return reply(response, 200, { status: 'fail', reason: 'Key đã hết hạn.' })
 

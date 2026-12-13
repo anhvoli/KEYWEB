@@ -57,15 +57,17 @@ function present(keys) {
 
 /** @param {Record<string, unknown>} body @param {ManagedKey | undefined} existing */
 function makeKey(body, existing) {
-  const { label, cs, expiresAt, uname } = body
+  const { label, cs = '', expiresAt, uname } = body
   const expiration = parseExpiration(expiresAt)
-  if (typeof label !== 'string' || label.trim().length > 80 || !isDeviceUuid(cs) || expiration === null) return null
+  if (typeof label !== 'string' || label.trim().length > 80 || typeof cs !== 'string' || expiration === null) return null
+  const device = cs.trim()
+  if (device === '' ? existing?.cs : !isDeviceUuid(device)) return null
   if (uname !== undefined && (typeof uname !== 'string' || !uname.trim() || uname.length > 256)) return null
 
   const keySha256 = typeof uname === 'string' ? hashAndroidKey(uname) : existing?.keySha256
   if (!keySha256) return null
   return {
-    id: existing?.id ?? randomUUID(), keySha256, label: label.trim(), cs: cs.toLowerCase(), expiresAt: expiration,
+    id: existing?.id ?? randomUUID(), keySha256, label: label.trim(), cs: device.toLowerCase(), expiresAt: expiration,
     revision: (existing?.revision ?? 0) + 1,
   }
 }

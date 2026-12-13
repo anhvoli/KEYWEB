@@ -100,7 +100,7 @@ function isManagedKey(value) {
   const key = /** @type {Record<string, unknown>} */ (value)
   return typeof key.id === 'string' && key.id.length > 0
     && typeof key.label === 'string' && typeof key.keySha256 === 'string' && hashPattern.test(key.keySha256)
-    && isDeviceUuid(key.cs) && typeof key.expiresAt === 'number' && Number.isFinite(key.expiresAt)
+    && (key.cs === '' || isDeviceUuid(key.cs)) && typeof key.expiresAt === 'number' && Number.isFinite(key.expiresAt)
     && typeof key.revision === 'number' && Number.isSafeInteger(key.revision) && key.revision > 0
 }
 
@@ -130,4 +130,20 @@ export async function saveManagedKeys(snapshot, keys) {
   const result = await redis(['EVAL', writeSnapshot, 1, redisKey, snapshot, JSON.stringify(keys)])
   if (result !== 0 && result !== 1) throw new Error('Invalid Redis write result')
   return result === 1
+}
+
+/** @param {string} keySha256 @param {string} cs a validated, normalized device UUID */
+export async function bindManagedKeyDevice(keySha256, cs) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { snapshot, keys } = await readManagedKeys()
+    const license = keys.find((key) => key.keySha256 === keySha256)
+    if (!license || license.expiresAt <= Date.now()) return null
+    if (license.cs) return license.cs === cs ? license : null
+
+    const bound = { ...license, cs, revision: license.revision + 1 }
+    const updated = keys.map((key) => key.id === bound.id ? bound : key)
+    if (await saveManagedKeys(snapshot, updated)) return bound
+  }
+
+  return null
 }

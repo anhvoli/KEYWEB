@@ -74,8 +74,9 @@ function KeyEditor({ record, busy, error, onClose, onSave }: {
           </div>
         </div>
         <label>UUID v3 của thiết bị
-          <input className={styles.input} value={cs} maxLength={36} required autoComplete="off" spellCheck={false} onChange={(event) => setCs(event.target.value)} placeholder="Giá trị cs do Android client tạo" />
+          <input className={styles.input} value={cs} maxLength={36} required={Boolean(record?.cs)} autoComplete="off" spellCheck={false} onChange={(event) => setCs(event.target.value)} placeholder={record?.cs ? 'Giá trị cs do Android client tạo' : 'Có thể để trống'} />
         </label>
+        {!record?.cs && <p className={styles.hint}>Nếu để trống, key sẽ liên kết với thiết bị xác thực thành công đầu tiên.</p>}
         {record && uname && <p className={styles.hint}>Khi đổi key, nhập lại UUID mà Android client tạo từ key mới.</p>}
         <label>Hết hạn (giờ Việt Nam)
           <input className={styles.input} type="datetime-local" value={expiry} required onChange={(event) => setExpiry(event.target.value)} />
@@ -196,7 +197,7 @@ export function KeyManagementPage() {
                 const expired = Date.parse(record.expiresAt) <= Date.now()
                 return <tr key={record.id}>
                   <td><strong>{record.label || 'Key không ghi chú'}</strong></td>
-                  <td><code>{record.cs}</code></td>
+                  <td>{record.cs ? <code>{record.cs}</code> : 'Chưa liên kết'}</td>
                   <td className={workspace.nowrap}>{formatAdminTime(Date.parse(record.expiresAt))}</td>
                   <td><span className={workspace.status} data-locked={expired}>{expired ? 'Hết hạn' : 'Hiệu lực'}</span></td>
                   <td><div className={styles.actions}>
