@@ -1,5 +1,5 @@
 // @ts-check
-import { androidLibraryLimit, isAndroidAppId, prepareAndroidRelease, readAndroidApps, saveAndroidApps, usesLegacyLibrary } from '../../server/androidApps.js'
+import { inlineAndroidLibraryLimit, isAndroidAppId, prepareAndroidRelease, readAndroidApps, saveAndroidApps, usesLegacyLibrary } from '../../server/androidApps.js'
 import { androidPublishingConfigured, canPublishAndroid, isAndroidAdminOrigin } from '../../server/androidPublisher.js'
 import { getManagedKeyStoreConfig } from '../../server/androidRedis.js'
 import { readJsonBody } from '../../server/readJsonBody.js'
@@ -24,7 +24,8 @@ function present(apps, authorized) {
     publishingConfigured: androidPublishingConfigured(),
     apps: apps.map((app) => ({
       ...app,
-      releases: authorized ? app.releases : app.releases.filter(({ id }) => id === app.activeReleaseId),
+      releases: (authorized ? app.releases : app.releases.filter(({ id }) => id === app.activeReleaseId))
+        .map(({ id, name, bytes, sha256, uploadedAt }) => ({ id, name, bytes, sha256, uploadedAt })),
       legacyLibrary: usesLegacyLibrary(app),
     })),
   }
@@ -54,7 +55,7 @@ export default async function handler(request, response) {
     if (!authorized) return reply(response, 401, { error: 'Mã phát hành không hợp lệ.' })
     if (!getManagedKeyStoreConfig()) return reply(response, 503, { error: 'Chưa kết nối kho lưu trữ Android.' })
 
-    const body = await readJsonBody(request, Math.ceil(androidLibraryLimit / 3) * 4 + 8192).catch(() => null)
+    const body = await readJsonBody(request, Math.ceil(inlineAndroidLibraryLimit / 3) * 4 + 8192).catch(() => null)
     if (!body || !isAndroidAppId(body.appId)) return reply(response, 400, { error: 'App ID không hợp lệ.' })
     const { appId, title, enabled, revision, operation, releaseId } = body
     const { snapshot, apps } = await readAndroidApps()

@@ -1,7 +1,9 @@
 // @ts-check
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { androidLibraryLimit, defaultAndroidAppId, isAndroidAppId, isArm64Library, readActiveLibrary, readAndroidApps, usesLegacyLibrary } from '../server/androidApps.js'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { inlineAndroidLibraryLimit, defaultAndroidAppId, isAndroidAppId, isArm64Library, readActiveLibrary, readAndroidApps, usesLegacyLibrary } from '../server/androidApps.js'
 
 const formContentType = 'application/x-www-form-urlencoded'
 const formLimit = 4 * 1024
@@ -17,11 +19,26 @@ const uuidV3Pattern = /^[a-f\d]{8}-[a-f\d]{4}-3[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\
 
 /** @param {AuthResponse} response @param {AuthSuccess | AuthFailure} body */
 function reply(response, body) {
-  const json = JSON.stringify(body)
+  setJsonHeaders(response)
+  response.end(JSON.stringify(body))
+}
+
+/** @param {AuthResponse} response */
+function setJsonHeaders(response) {
   response.statusCode = 200
   response.setHeader('Content-Type', 'application/json')
   response.setHeader('Cache-Control', 'no-store')
-  response.end(json)
+}
+
+/** @param {AuthResponse} response @param {AsyncIterable<string>} library @param {string} duration */
+async function streamLibrary(response, library, duration) {
+  setJsonHeaders(response)
+  async function* jsonChunks() {
+    yield '{"status":"abc","Lib":"'
+    yield* library
+    yield '","Dias":' + JSON.stringify(duration) + ',"check":"1"}'
+  }
+  await pipeline(Readable.from(jsonChunks()), response)
 }
 
 /** @param {string | Buffer} data */
@@ -108,12 +125,12 @@ async function readLibrary() {
   if (process.env.ANDROID_AUTH_LIB_TOKEN) headers.set('Authorization', `Bearer ${process.env.ANDROID_AUTH_LIB_TOKEN}`)
   const artifact = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(8000) })
 
-  if (!artifact.ok || Number(artifact.headers.get('content-length')) > androidLibraryLimit) {
+  if (!artifact.ok || Number(artifact.headers.get('content-length')) > inlineAndroidLibraryLimit) {
     void artifact.body?.cancel().catch(() => undefined)
     throw new Error('Library is unavailable or too large')
   }
 
-  const bytes = await readLimited(artifact.body, androidLibraryLimit)
+  const bytes = await readLimited(artifact.body, inlineAndroidLibraryLimit)
   if (!isArm64Library(bytes) || sha256(bytes) !== expectedHash.toLowerCase()) throw new Error('Library failed integrity validation')
   return bytes.toString('base64')
 }
@@ -166,7 +183,9 @@ export default async function handler(request, response) {
     if (remaining <= 0) return reply(response, { status: 'fail', reason: 'Key đã hết hạn.' })
 
     const days = Math.ceil(remaining / dayInMs)
-    return reply(response, { status: 'abc', Lib: library, Dias: `${days} ${days === 1 ? 'Day' : 'Days'}`, check: '1' })
+    const duration = `${days} ${days === 1 ? 'Day' : 'Days'}`
+    if (typeof library !== 'string') return await streamLibrary(response, library, duration)
+    return reply(response, { status: 'abc', Lib: library, Dias: duration, check: '1' })
   } catch (error) {
     console.error('[android-auth] Request failed.', { stage, type: error instanceof Error ? error.name : 'UnknownError' })
     if (response.headersSent || response.destroyed) return

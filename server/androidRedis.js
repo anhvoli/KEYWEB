@@ -31,9 +31,13 @@ export async function redis(command) {
     redirect: 'error',
     signal: AbortSignal.timeout(4500),
   })
+  const payload = /** @type {Record<string, unknown> | null} */ (await response.json().catch(() => null))
+  if (typeof payload?.error === 'string' && /capacity quota exceeded/i.test(payload.error)) {
+    const error = new Error('Redis capacity quota exceeded')
+    error.name = 'RedisCapacityError'
+    throw error
+  }
   if (!response.ok) throw new Error('Redis request failed')
-
-  const payload = /** @type {Record<string, unknown> | null} */ (await response.json())
   if (!payload || !Object.hasOwn(payload, 'result') || payload.error) throw new Error('Redis command failed')
   return payload.result
 }

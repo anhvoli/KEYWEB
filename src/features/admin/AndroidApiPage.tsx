@@ -1,10 +1,9 @@
 import { Check, Clipboard, Pencil, Plus, Terminal, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { Link } from 'react-router'
 import type { FormEvent } from 'react'
 import { AdminDialog } from './DeviceDialogs'
 import { AndroidHostedLink } from './AndroidPublisherAccess'
-import { androidApiOnStaticPages, defaultAndroidAppId, maxAndroidLibraryBytes, requestAndroidApps, useAndroidApps } from './androidApiClient'
+import { androidApiOnStaticPages, defaultAndroidAppId, requestAndroidApps, uploadAndroidLibrary, useAndroidApps } from './androidApiClient'
 import type { AndroidApp, AndroidAppRequest } from './androidApiClient'
 import styles from './AndroidApiPage.module.css'
 import fields from './KeyManagementPage.module.css'
@@ -12,19 +11,6 @@ import workspace from './AdminWorkspace.module.css'
 
 const success = JSON.stringify({ status: 'abc', Lib: '<Base64 của file .so arm64-v8a>', Dias: '30 Days', check: '1' }, null, 2)
 const failure = JSON.stringify({ status: 'fail', reason: 'Phiên bản này đang bảo trì' }, null, 2)
-
-function encodeLibrary(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const result = reader.result
-      if (typeof result === 'string' && result.includes(',')) resolve(result.slice(result.indexOf(',') + 1))
-      else reject(new Error('Không đọc được file .so.'))
-    }
-    reader.onerror = () => reject(new Error('Không đọc được file .so.'))
-    reader.readAsDataURL(file)
-  })
-}
 
 function AppEditor({ app, busy, error, onClose, onSave }: {
   app?: AndroidApp; busy: boolean; error: string; onClose: () => void
@@ -70,6 +56,7 @@ export function AndroidApiPage() {
   const [notice, setNotice] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const [upload, setUpload] = useState<{ appId: string; file: File } | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const app = data?.apps.find(({ appId }) => appId === selectedId) ?? data?.apps[0]
   const canManage = data?.authorized === true
   const path = `/api/auth/${app?.appId ?? 'default'}`
@@ -91,10 +78,6 @@ export function AndroidApiPage() {
       setNotice(message)
       setSelectedId(change.body.appId)
       setEditor(null)
-      if (change.method === 'PATCH' && change.body.operation === 'upload') {
-        setUpload(null)
-        if (fileInput.current) fileInput.current.value = ''
-      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Không lưu được bản mod.')
     } finally {
@@ -104,35 +87,20 @@ export function AndroidApiPage() {
 
   async function uploadLibrary() {
     if (!app || upload?.appId !== app.appId) return
-    const { file } = upload
     setError('')
-    if (!file.name.toLowerCase().endsWith('.so') || file.size > maxAndroidLibraryBytes) {
-      setError('Chọn file .so arm64-v8a, tối đa 3 MiB.')
-      return
-    }
+    setNotice('')
     setBusy(true)
+    setUploadProgress(0)
     try {
-      const base64 = await encodeLibrary(file)
-      await save({ method: 'PATCH', body: { appId: app.appId, revision: app.revision, operation: 'upload', fileName: file.name, base64 } }, 'Đã tải file .so. Chọn Đặt Active để phát hành.')
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Không đọc được file .so.')
-      setBusy(false)
-    }
-  }
-
-  async function signOut() {
-    setBusy(true)
-    setError('')
-    try {
-      const response = await fetch('/api/admin/android-session', { method: 'DELETE', cache: 'no-store' })
-      if (!response.ok) throw new Error('Không đăng xuất được.')
-      const result = await requestAndroidApps()
-      setData(result)
-      setNotice('')
+      await uploadAndroidLibrary(app, upload.file, setUploadProgress)
       setUpload(null)
+      if (fileInput.current) fileInput.current.value = ''
+      setNotice('Đã tải file .so. Chọn Đặt Active để phát hành.')
+      setData(await requestAndroidApps())
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Không đăng xuất được.')
+      setError(failure instanceof Error ? failure.message : 'Không tải được file .so.')
     } finally {
+      setUploadProgress(null)
       setBusy(false)
     }
   }
@@ -150,13 +118,8 @@ export function AndroidApiPage() {
     <div className={workspace.stack}>
       <div className={workspace.pageHeading}>
         <div><h1>API Android</h1><p>Quản lý bản mod, file phát hành và URL xác thực cho Android client.</p></div>
-        {androidApiOnStaticPages ? <AndroidHostedLink /> : canManage ? (
-          <div className={fields.actions}>
-            <button className="button button--primary" type="button" disabled={busy} onClick={() => { setError(''); setEditor('create') }}><Plus size={18} aria-hidden="true" /> Thêm bản mod</button>
-            <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { void signOut() }}>Đăng xuất</button>
-          </div>
-        ) : data?.publishingConfigured && (
-          <Link className="button button--secondary" to="/admin/api-android/dang-nhap">Đăng nhập</Link>
+        {androidApiOnStaticPages ? <AndroidHostedLink /> : canManage && (
+          <button className="button button--primary" type="button" disabled={busy} onClick={() => { setError(''); setEditor('create') }}><Plus size={18} aria-hidden="true" /> Thêm bản mod</button>
         )}
       </div>
 
@@ -179,7 +142,7 @@ export function AndroidApiPage() {
                     <td><span className={workspace.status} data-locked={!item.enabled}>{item.enabled ? 'Đang bật' : 'Bảo trì'}</span></td>
                     <td>{item.releases.find(({ id }) => id === item.activeReleaseId)?.name ?? (item.legacyLibrary ? 'File cấu hình mặc định' : 'Chưa có')}</td>
                     <td><div className={fields.actions}>
-                      <button className={workspace.rowAction} type="button" aria-pressed={app?.appId === item.appId} onClick={() => { setSelectedId(item.appId); setUpload(null); setError('') }}>Xem</button>
+                      <button className={workspace.rowAction} type="button" disabled={busy} aria-pressed={app?.appId === item.appId} onClick={() => { setSelectedId(item.appId); setUpload(null); setError('') }}>Xem</button>
                       {canManage && <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { setError(''); setEditor(item) }}><Pencil size={14} aria-hidden="true" /> Sửa</button>}
                     </div></td>
                   </tr>
@@ -195,14 +158,15 @@ export function AndroidApiPage() {
         <section className={workspace.panel} aria-labelledby="android-library">
           <div className={workspace.panelHeader}><h2 id="android-library">File .so · {app.title}</h2></div>
           {canManage && <form className={styles.upload} onSubmit={(event) => { event.preventDefault(); void uploadLibrary() }}>
-            <label>File .so arm64-v8a <span>(tối đa 3 MiB)</span>
-              <input key={app.appId} ref={fileInput} className={fields.input} type="file" accept=".so" onChange={(event) => {
+            <label>File .so arm64-v8a <span>(tối đa 100 MB)</span>
+              <input key={app.appId} ref={fileInput} className={fields.input} type="file" accept=".so" disabled={busy} onChange={(event) => {
                 const file = event.target.files?.[0]
                 setUpload(file ? { appId: app.appId, file } : null)
               }} />
             </label>
             {upload?.appId === app.appId && <span>{upload.file.name}</span>}
             <button className="button button--secondary" type="submit" disabled={busy || upload?.appId !== app.appId}><Upload size={16} aria-hidden="true" /> Tải lên</button>
+            {uploadProgress !== null && <p role="status" className={styles.uploadProgress}>{uploadProgress === 100 ? 'Đang kiểm tra file…' : `Đã tải ${uploadProgress}%`}</p>}
           </form>}
           {app.releases.length ? (
             <ul className={styles.releases}>
