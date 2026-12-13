@@ -8,7 +8,7 @@ import workspace from './AdminWorkspace.module.css'
 
 type ManagedKey = { id: string; label: string; cs: string; expiresAt: string; revision: number }
 type KeyDraft = { label: string; cs: string; expiresAt: string; uname?: string }
-type KeyAction = { kind: 'create' } | { kind: 'edit' | 'delete'; key: ManagedKey }
+type KeyAction = { kind: 'authenticate'; next: 'list' | 'create' } | { kind: 'create' } | { kind: 'edit' | 'delete'; key: ManagedKey }
 type Connection = { token: string; keys: ManagedKey[] }
 type KeyPayload = KeyDraft | (KeyDraft & { id: string; revision: number }) | { id: string; revision: number }
 
@@ -98,14 +98,16 @@ export function KeyManagementPage() {
   const [notice, setNotice] = useState('')
   const [issuedKey, setIssuedKey] = useState('')
   const onStaticPages = import.meta.env.BASE_URL !== '/'
+  const keys = connection?.keys ?? []
 
-  async function connect(token: string) {
+  async function connect(token: string, next?: 'list' | 'create') {
     setBusy(true)
     setError('')
     try {
       const keys = await requestKeys(token)
       setConnection({ token, keys })
       setTokenInput('')
+      if (next) setAction(next === 'create' ? { kind: 'create' } : null)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Không mở được danh sách key.')
     } finally {
@@ -120,6 +122,7 @@ export function KeyManagementPage() {
 
   function closeAction() {
     setAction(null)
+    setTokenInput('')
     setError('')
   }
 
@@ -155,64 +158,71 @@ export function KeyManagementPage() {
     <div className={workspace.stack}>
       <div className={workspace.pageHeading}>
         <div><h1>Quản lý key</h1><p>Tạo key Android, liên kết thiết bị và cập nhật thời hạn sử dụng.</p></div>
-        {connection && <button className="button button--primary" type="button" disabled={busy} onClick={() => startAction({ kind: 'create' })}><Plus size={18} aria-hidden="true" /> Thêm key</button>}
+        {onStaticPages ? (
+          <a className="button button--primary" href={hostedManager}>Quản lý trên Vercel <ArrowUpRight size={16} aria-hidden="true" /></a>
+        ) : (
+          <button className="button button--primary" type="button" disabled={busy} onClick={() => startAction(connection ? { kind: 'create' } : { kind: 'authenticate', next: 'create' })}>
+            <Plus size={18} aria-hidden="true" /> Thêm key
+          </button>
+        )}
       </div>
 
-      {onStaticPages ? (
-        <section className={workspace.panel}>
-          <div className={workspace.panelHeader}><h2><KeyRound size={18} aria-hidden="true" /> Mở kho key trên Vercel</h2></div>
-          <a className="button button--primary" href={hostedManager}>Mở Quản lý key <ArrowUpRight size={16} aria-hidden="true" /></a>
-        </section>
-      ) : !connection ? (
-        <section className={`${workspace.panel} ${styles.connection}`}>
-          <div className={workspace.panelHeader}><h2><KeyRound size={18} aria-hidden="true" /> Mở kho key</h2></div>
-          <form className={workspace.dialogForm} onSubmit={(event) => { event.preventDefault(); void connect(tokenInput.trim()) }}>
-            <label>Mã quản trị
-              <input className={styles.input} type="password" autoComplete="off" required minLength={32} value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} />
-            </label>
-            <p className={styles.hint}>Dùng giá trị <code>ANDROID_ADMIN_TOKEN</code> đã cấu hình trên Vercel.</p>
-            {error && <p role="alert" className={styles.error}>{error}</p>}
-            <button className="button button--primary" type="submit" disabled={busy}>{busy ? 'Đang mở…' : 'Mở danh sách key'}</button>
-          </form>
-        </section>
-      ) : (
-        <section className={workspace.panel} aria-labelledby="managed-key-heading">
-          <div className={workspace.panelHeader}>
-            <div><h2 id="managed-key-heading">Danh sách key</h2><p>{connection.keys.length} key trong kho</p></div>
+      <section className={workspace.panel} aria-labelledby="managed-key-heading">
+        <div className={workspace.panelHeader}>
+          <div><h2 id="managed-key-heading">Danh sách key</h2>{connection && <p>{keys.length} key trong kho</p>}</div>
+          {connection ? (
             <div className={styles.actions}>
               <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { void connect(connection.token) }}><RefreshCw size={14} aria-hidden="true" /> Làm mới</button>
-              <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { setConnection(null); setIssuedKey(''); setNotice(''); setError('') }}><LogOut size={15} aria-hidden="true" /> Khóa kho</button>
+              <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { setConnection(null); setIssuedKey(''); setNotice(''); setError('') }}><LogOut size={15} aria-hidden="true" /> Đăng xuất</button>
             </div>
+          ) : !onStaticPages && (
+            <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => startAction({ kind: 'authenticate', next: 'list' })}><KeyRound size={14} aria-hidden="true" /> Xác thực</button>
+          )}
+        </div>
+        {error && !action && <p role="alert" className={styles.error}>{error}</p>}
+        {notice && <p role="status" className={styles.notice}>{notice}</p>}
+        {issuedKey && <div className={styles.issued}>
+          <code>{issuedKey}</code>
+          <button className={workspace.rowAction} type="button" onClick={() => { void copyIssuedKey() }}><Clipboard size={15} aria-hidden="true" /> Sao chép key</button>
+          <button className={workspace.rowAction} type="button" onClick={() => setIssuedKey('')}>Ẩn key</button>
+        </div>}
+        <div className={workspace.tableScroll} role="region" aria-label="Bảng quản lý key" tabIndex={0}>
+          <table className={workspace.table}>
+            <thead><tr><th scope="col">Tên key</th><th scope="col">UUID thiết bị</th><th scope="col">Hết hạn</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
+            <tbody>
+              {keys.length ? keys.map((record) => {
+                const expired = Date.parse(record.expiresAt) <= Date.now()
+                return <tr key={record.id}>
+                  <td><strong>{record.label || 'Key không ghi chú'}</strong></td>
+                  <td><code>{record.cs}</code></td>
+                  <td className={workspace.nowrap}>{formatAdminTime(Date.parse(record.expiresAt))}</td>
+                  <td><span className={workspace.status} data-locked={expired}>{expired ? 'Hết hạn' : 'Hiệu lực'}</span></td>
+                  <td><div className={styles.actions}>
+                    <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => startAction({ kind: 'edit', key: record })}><Pencil size={14} aria-hidden="true" /> Sửa</button>
+                    <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => startAction({ kind: 'delete', key: record })}><Trash2 size={14} aria-hidden="true" /> Xóa</button>
+                  </div></td>
+                </tr>
+              }) : <tr><td className={workspace.empty} colSpan={5}>
+                {connection ? 'Chưa có key nào.' : onStaticPages ? 'Danh sách key được quản lý trên Vercel.' : 'Xác thực để xem các key đã lưu.'}
+              </td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {action?.kind === 'authenticate' && <AdminDialog title="Xác thực quản trị" onClose={closeAction} busy={busy}>
+        <form className={workspace.dialogForm} onSubmit={(event) => { event.preventDefault(); void connect(tokenInput.trim(), action.next) }}>
+          <label>Mã quản trị
+            <input className={styles.input} type="password" autoComplete="off" required minLength={32} value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} />
+          </label>
+          <p className={styles.hint}>Dùng giá trị <code>ANDROID_ADMIN_TOKEN</code> đã cấu hình trên Vercel.</p>
+          {error && <p role="alert" className={styles.error}>{error}</p>}
+          <div className={workspace.dialogActions}>
+            <button className="button button--secondary" type="button" disabled={busy} onClick={closeAction}>Hủy</button>
+            <button className="button button--primary" type="submit" disabled={busy}>{busy ? 'Đang xác thực…' : 'Tiếp tục'}</button>
           </div>
-          {error && !action && <p role="alert" className={styles.error}>{error}</p>}
-          {notice && <p role="status" className={styles.notice}>{notice}</p>}
-          {issuedKey && <div className={styles.issued}>
-            <code>{issuedKey}</code>
-            <button className={workspace.rowAction} type="button" onClick={() => { void copyIssuedKey() }}><Clipboard size={15} aria-hidden="true" /> Sao chép key</button>
-            <button className={workspace.rowAction} type="button" onClick={() => setIssuedKey('')}>Ẩn key</button>
-          </div>}
-          <div className={workspace.tableScroll} role="region" aria-label="Bảng quản lý key" tabIndex={0}>
-            <table className={workspace.table}>
-              <thead><tr><th scope="col">Tên key</th><th scope="col">UUID thiết bị</th><th scope="col">Hết hạn</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
-              <tbody>
-                {connection.keys.length ? connection.keys.map((record) => {
-                  const expired = Date.parse(record.expiresAt) <= Date.now()
-                  return <tr key={record.id}>
-                    <td><strong>{record.label || 'Key không ghi chú'}</strong></td>
-                    <td><code>{record.cs}</code></td>
-                    <td className={workspace.nowrap}>{formatAdminTime(Date.parse(record.expiresAt))}</td>
-                    <td><span className={workspace.status} data-locked={expired}>{expired ? 'Hết hạn' : 'Hiệu lực'}</span></td>
-                    <td><div className={styles.actions}>
-                      <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => startAction({ kind: 'edit', key: record })}><Pencil size={14} aria-hidden="true" /> Sửa</button>
-                      <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => startAction({ kind: 'delete', key: record })}><Trash2 size={14} aria-hidden="true" /> Xóa</button>
-                    </div></td>
-                  </tr>
-                }) : <tr><td className={workspace.empty} colSpan={5}>Chưa có key nào.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+        </form>
+      </AdminDialog>}
 
       {action?.kind === 'create' && <KeyEditor busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('POST', draft) }} />}
       {action?.kind === 'edit' && <KeyEditor key={action.key.id} record={action.key} busy={busy} error={error} onClose={closeAction} onSave={(draft) => { void save('PATCH', { ...draft, id: action.key.id, revision: action.key.revision }) }} />}
