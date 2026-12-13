@@ -1,0 +1,8 @@
+.footer { border-top: 1px solid var(--line); background: var(--surface); }
+.inner { min-height: 144px; padding-block: 26px; display: flex; gap: 22px; justify-content: space-between; align-items: center; }
+.about p { margin-top: 10px; max-width: 310px; color: var(--muted); font-size: .85rem; }
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: .86rem; font-weight: 700; }
+.links a { color: var(--muted); }
+.links a:hover { color: var(--accent); }
+.top { flex: none; }
+@media (max-width: 760px) { .inner { align-items: flex-start; flex-direction: column; } }

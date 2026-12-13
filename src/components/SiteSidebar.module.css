@@ -1,0 +1,9 @@
+.inner { min-height: 100%; }
+.brand { min-height: var(--topbar-height); display: flex; align-items: center; padding-inline: 21px; border-bottom: 1px solid var(--line); }
+.nav { display: grid; gap: 20px; padding: 19px 11px 26px; }
+.group { display: grid; gap: 3px; }
+.group p { margin: 0 10px 4px; color: var(--muted); font-size: .65rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.nav a { display: flex; align-items: center; gap: 11px; min-height: 43px; padding: 7px 11px; border: 1px solid transparent; border-radius: 9px; color: var(--muted); font-size: .84rem; font-weight: 750; }
+.nav a:hover { color: var(--text); background: var(--surface-hover); }
+.nav a[aria-current] { border-color: var(--line); background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 900px) { .brand { display: none; } }

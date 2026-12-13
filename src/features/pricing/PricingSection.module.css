@@ -1,0 +1,31 @@
+.section { background: radial-gradient(ellipse at 24% 40%, rgb(120 81 209 / 12%), transparent 65%), var(--surface); border-top: 1px solid var(--line); }
+.inner { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 19px; align-items: start; }
+.plans { display: grid; gap: 13px; }
+.group, .calculator { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--background); }
+.groupHeading { display: flex; align-items: center; gap: 11px; }
+.icon { display: grid; width: 42px; height: 42px; flex: none; place-items: center; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
+.groupHeading h3, .calculator h3 { font-size: 1.12rem; font-weight: 800; letter-spacing: -.027em; }
+.groupHeading p, .calculator > p { margin-top: 4px; font-size: .81rem; color: var(--muted); }
+.options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+.options button, .tiers button { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); font-size: .84rem; font-weight: 800; }
+.options button { min-height: 61px; display: flex; justify-content: space-between; align-items: center; gap: 5px; padding: 8px 11px; text-align: left; }
+.options button:hover, .tiers button:hover, .options button[aria-pressed='true'], .tiers button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.options small, .tiers small { display: block; color: var(--muted); font-size: .72rem; font-weight: 650; }
+.check { display: grid; place-items: center; width: 19px; height: 19px; flex: none; border: 1px solid var(--line); border-radius: 50%; }
+.check svg { visibility: hidden; }
+.options button[aria-pressed='true'] .check { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.options button[aria-pressed='true'] .check svg { visibility: visible; }
+.calculator { border-color: var(--accent); }
+.calculator h3 { display: flex; align-items: center; gap: 8px; }
+.calculator h3 svg { color: var(--accent); }
+.calculator > p { margin-block: 14px 8px; }
+.tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.tiers button { min-height: 55px; padding: 5px; }
+.breakdown { margin-top: 16px; }
+.breakdown > div { display: flex; justify-content: space-between; align-items: center; gap: 7px; padding-block: 5px; font-size: .86rem; }
+.breakdown dt { color: var(--muted); }
+.breakdown dd { font-weight: 800; text-align: right; }
+.breakdown .total { margin-top: 8px; padding-top: 13px; border-top: 1px solid var(--line); }
+.total dd { color: var(--accent); font-size: clamp(1.15rem, 2.4vw, 1.64rem); line-height: 1.25; letter-spacing: -.05em; }
+@media (max-width: 780px) { .inner { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .group, .calculator { padding: 14px; } }
