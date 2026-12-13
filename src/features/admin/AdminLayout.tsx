@@ -1,4 +1,4 @@
-import { ArrowLeft, Boxes, ChevronRight, History, KeyRound, LayoutGrid, Menu, Monitor, Search, X } from 'lucide-react'
+import { ArrowLeft, Boxes, ChevronRight, History, KeyRound, LayoutGrid, Menu, Monitor, Search, Smartphone, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
@@ -13,6 +13,9 @@ const groups = [
   { title: 'Tài nguyên', pages: [
     { label: 'Gói công cụ', path: '/admin/goi', Icon: Boxes },
     { label: 'Khóa giấy phép', path: '/admin/khoa', Icon: KeyRound },
+  ] },
+  { title: 'Tích hợp', pages: [
+    { label: 'API Android', path: '/admin/api-android', Icon: Smartphone },
   ] },
 ]
 

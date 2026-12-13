@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 
 const output = resolve(process.argv[2] ?? 'dist')
 const entry = join(output, 'index.html')
-const routes = ['trang-chu', 'admin', 'admin/goi', 'admin/khoa', 'admin/nhat-ky']
+const routes = ['trang-chu', 'admin', 'admin/goi', 'admin/khoa', 'admin/nhat-ky', 'admin/api-android']
 
 await Promise.all([
   copyFile(entry, join(output, '404.html')),

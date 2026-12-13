@@ -4,6 +4,7 @@ import { HomePage } from '../pages/HomePage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { AdminLayout } from '../features/admin/AdminLayout'
 import { DevicesPage } from '../features/admin/DevicesPage'
+import { AndroidApiPage } from '../features/admin/AndroidApiPage'
 import { ActivityPage, LicensesPage, PackagesPage } from '../features/admin/ResourcesPages'
 import { useDocumentTheme } from './useDocumentTheme'
 
@@ -24,6 +25,7 @@ export function App() {
         <Route path="goi" element={<PackagesPage />} />
         <Route path="khoa" element={<LicensesPage />} />
         <Route path="nhat-ky" element={<ActivityPage />} />
+        <Route path="api-android" element={<AndroidApiPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       <Route element={<PublicLayout />}>
