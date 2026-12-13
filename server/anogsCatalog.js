@@ -5,7 +5,6 @@ export const catalogKey = 'shopweb:anogs:release-catalog:v1'
 export const legacyKey = 'shopweb:anogs:release-metadata:v1'
 export const versionPattern = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$/
 export const hashPattern = /^[a-f0-9]{64}$/
-const fileNamePattern = /^libanogs(?:[-_][a-z0-9][a-z0-9.+_-]{0,39})?\.so$/i
 const maxFileSize = 100_000_000
 
 /** @typedef {{ id: string; version: string; fileName: string; size: number | null; sha256: string; note: string; createdAt: string }} ReleaseMetadata */
@@ -18,7 +17,8 @@ export function isFileSize(value) {
 
 /** @param {unknown} value @returns {value is string} */
 export function isFileName(value) {
-  return typeof value === 'string' && fileNamePattern.test(value)
+  return typeof value === 'string' && value.length <= 255 && value.trim().length > 0
+    && value !== '.' && value !== '..' && !/[\x00-\x1f\x7f/\\]/.test(value)
 }
 
 /** @param {unknown} value @returns {value is ReleaseMetadata} */
