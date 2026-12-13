@@ -61,7 +61,7 @@ export default async function handler(request, response) {
       return reply(response, 503, { error: 'Chưa kết nối kho lưu trữ key trên Vercel.' })
     }
 
-    const publisher = canPublishAndroid(request.headers.authorization)
+    const publisher = canPublishAndroid(request.headers)
     /** @param {ManagedKey[]} keys */
     const visibleKeys = (keys) => present(publisher ? keys : keys.filter(({ appId }) => appId === defaultAndroidAppId))
     if (method === 'GET') return reply(response, 200, { keys: visibleKeys((await readManagedKeys()).keys) })

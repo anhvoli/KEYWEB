@@ -3,8 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AdminDialog } from './DeviceDialogs'
 import { formatAdminTime } from './adminData'
-import { AndroidPublisherAccess } from './AndroidPublisherAccess'
-import { defaultAndroidAppId, useAndroidApps, useAndroidPublisher } from './androidApiClient'
+import { defaultAndroidAppId, useAndroidApps } from './androidApiClient'
 import type { AndroidApp } from './androidApiClient'
 import styles from './KeyManagementPage.module.css'
 import workspace from './AdminWorkspace.module.css'
@@ -19,9 +18,8 @@ const onStaticPages = import.meta.env.BASE_URL !== '/'
 const dayMs = 86_400_000
 const vietnamOffset = 7 * 3_600_000
 
-async function requestKeys(token: string, method = 'GET', body?: KeyPayload, signal?: AbortSignal) {
+async function requestKeys(method = 'GET', body?: KeyPayload, signal?: AbortSignal) {
   const headers = new Headers()
-  if (token) headers.set('Authorization', 'Bearer ' + token)
   if (body) headers.set('Content-Type', 'application/json')
   const response = await fetch('/api/admin/keys', {
     method,
@@ -105,9 +103,8 @@ function KeyEditor({ record, scopes, busy, error, onClose, onSave }: {
 }
 
 export function KeyManagementPage() {
-  const token = useAndroidPublisher((state) => state.token)
   const { data: modData } = useAndroidApps()
-  const scopes = token && modData?.authorized ? modData.apps : null
+  const scopes = modData?.authorized ? modData.apps : null
   const [keys, setKeys] = useState<ManagedKey[] | null>(null)
   const [action, setAction] = useState<KeyAction | null>(null)
   const [busy, setBusy] = useState(!onStaticPages)
@@ -119,7 +116,7 @@ export function KeyManagementPage() {
     setBusy(true)
     setError('')
     try {
-      const records = await requestKeys(token, 'GET', undefined, signal)
+      const records = await requestKeys('GET', undefined, signal)
       if (!signal?.aborted) setKeys(records)
     } catch (failure) {
       if (!signal?.aborted) {
@@ -131,7 +128,7 @@ export function KeyManagementPage() {
     } finally {
       if (!signal?.aborted) setBusy(false)
     }
-  }, [token])
+  }, [])
 
   useEffect(() => {
     if (onStaticPages) return
@@ -157,7 +154,7 @@ export function KeyManagementPage() {
     setNotice('')
 
     try {
-      const records = await requestKeys(token, method, body)
+      const records = await requestKeys(method, body)
       setKeys(records)
       setIssuedKey('uname' in body ? body.uname ?? '' : '')
       setNotice(method === 'POST' ? 'Đã thêm key.' : method === 'PATCH' ? 'Đã cập nhật key.' : 'Đã xóa key.')
@@ -198,7 +195,6 @@ export function KeyManagementPage() {
             <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { void loadKeys() }}><RefreshCw size={14} aria-hidden="true" /> Làm mới</button>
           )}
         </div>
-        {!onStaticPages && modData?.publishingConfigured && <AndroidPublisherAccess configured />}
         {error && !action && <p role="alert" className={styles.error}>{error}</p>}
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
         {issuedKey && <div className={styles.issued}>

@@ -3,13 +3,9 @@
 .description { color: var(--muted); font-size: .84rem; margin-block: 9px; overflow-wrap: anywhere; }
 .code { margin: 8px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--background); color: var(--text); font-size: .77rem; overflow-x: auto; }
 .responses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.access { margin-block: 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: .84rem; }
-.access summary { cursor: pointer; color: var(--text); }
-.access[open] summary { margin-bottom: 7px; }
-.accessForm, .upload { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
-.accessForm label, .upload label { display: grid; gap: 4px; flex: 1 1 220px; max-width: 550px; min-width: 0; color: var(--text); font-size: .83rem; }
+.upload { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.upload label { display: grid; gap: 4px; flex: 1 1 220px; max-width: 550px; min-width: 0; color: var(--text); font-size: .83rem; }
 .upload span { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
-.accessForm p { flex-basis: 100%; }
 .checkRow { display: flex !important; align-items: center; gap: 8px; }
 .releases { margin: 8px 0 0; padding: 0; list-style: none; }
 .releases li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

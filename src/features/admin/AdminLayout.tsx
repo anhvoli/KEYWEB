@@ -28,7 +28,7 @@ export function AdminLayout() {
   const searchInput = useRef<HTMLInputElement>(null)
   const activePath = pathname.replace(/\/+$/, '')
   const pageTitle = groups.flatMap(({ pages }) => pages).find(({ path }) => path === activePath)?.label ?? 'Quản trị'
-  const showsDemoData = activePath !== '/admin/khoa' && activePath !== '/admin/api-android'
+  const showsDemoData = activePath !== '/admin/khoa' && !activePath.startsWith('/admin/api-android')
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })

@@ -1,51 +1,54 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { hostedAndroidApi, requestAndroidApps, useAndroidPublisher } from './androidApiClient'
-import styles from './AndroidApiPage.module.css'
+import { Link } from 'react-router'
+import { androidApiOnStaticPages, hostedAndroidApi } from './androidApiClient'
 import fields from './KeyManagementPage.module.css'
 import workspace from './AdminWorkspace.module.css'
 
-export function AndroidPublisherAccess({ configured }: { configured: boolean }) {
-  const token = useAndroidPublisher((state) => state.token)
-  const setToken = useAndroidPublisher((state) => state.setToken)
+export function AndroidPublisherLoginPage() {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function unlock(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      const value = draft.trim()
-      const result = await requestAndroidApps(value)
-      if (!result.authorized) throw new Error('Mã phát hành không hợp lệ.')
-      setToken(value)
-      setDraft('')
+      const response = await fetch('/api/admin/android-session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${draft.trim()}` },
+        cache: 'no-store',
+      })
+      if (!response.ok) {
+        const body: { error?: string } | null = await response.json().catch(() => null)
+        throw new Error(body?.error ?? 'Không đăng nhập được.')
+      }
+      window.location.replace('/admin/api-android')
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Không xác thực được mã phát hành.')
-    } finally {
+      setError(failure instanceof Error ? failure.message : 'Không đăng nhập được.')
       setBusy(false)
     }
   }
 
   return (
-    <details className={styles.access}>
-      <summary>{token ? 'Quyền phát hành đang mở' : 'Quyền phát hành'}</summary>
-      {token ? (
-        <button className={workspace.rowAction} type="button" onClick={() => setToken('')}>Khóa phiên phát hành</button>
-      ) : configured ? (
-        <form className={styles.accessForm} onSubmit={(event) => { void unlock(event) }}>
-          <label>Mã phát hành
-            <input className={fields.input} type="password" autoComplete="off" minLength={32} required value={draft} onChange={(event) => setDraft(event.target.value)} />
-          </label>
-          <button className="button button--secondary" type="submit" disabled={busy}>{busy ? 'Đang kiểm tra…' : 'Mở quyền'}</button>
-          {error && <p className={fields.error} role="alert">{error}</p>}
-        </form>
-      ) : (
-        <p className={fields.hint}>Thiết lập <code>ANDROID_PUBLISH_TOKEN</code> trên Vercel để quản lý bản mod, file phát hành và key theo bản.</p>
-      )}
-    </details>
+    <div className={workspace.stack}>
+      <div className={workspace.pageHeading}><div><h1>Đăng nhập API Android</h1></div></div>
+      <section className={workspace.panel}>
+        {androidApiOnStaticPages ? <AndroidHostedLink /> : (
+          <form className={workspace.dialogForm} onSubmit={(event) => { void submit(event) }}>
+            <label>Mã phát hành
+              <input className={fields.input} name="publisher-token" type="password" autoComplete="off" minLength={32} required value={draft} onChange={(event) => setDraft(event.target.value)} />
+            </label>
+            {error && <p className={fields.error} role="alert">{error}</p>}
+            <div className={workspace.dialogActions}>
+              <Link className="button button--secondary" to="/admin/api-android">Quay lại</Link>
+              <button className="button button--primary" type="submit" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
+            </div>
+          </form>
+        )}
+      </section>
+    </div>
   )
 }
 

@@ -5,6 +5,7 @@ import { NotFoundPage } from '../pages/NotFoundPage'
 import { AdminLayout } from '../features/admin/AdminLayout'
 import { DevicesPage } from '../features/admin/DevicesPage'
 import { AndroidApiPage } from '../features/admin/AndroidApiPage'
+import { AndroidPublisherLoginPage } from '../features/admin/AndroidPublisherAccess'
 import { ActivityPage, PackagesPage } from '../features/admin/ResourcesPages'
 import { KeyManagementPage } from '../features/admin/KeyManagementPage'
 import { useDocumentTheme } from './useDocumentTheme'
@@ -27,6 +28,7 @@ export function App() {
         <Route path="khoa" element={<KeyManagementPage />} />
         <Route path="nhat-ky" element={<ActivityPage />} />
         <Route path="api-android" element={<AndroidApiPage />} />
+        <Route path="api-android/dang-nhap" element={<AndroidPublisherLoginPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       <Route element={<PublicLayout />}>

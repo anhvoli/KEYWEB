@@ -1,6 +1,6 @@
 // @ts-check
 import { androidLibraryLimit, isAndroidAppId, prepareAndroidRelease, readAndroidApps, saveAndroidApps, usesLegacyLibrary } from '../../server/androidApps.js'
-import { androidPublishingConfigured, canPublishAndroid } from '../../server/androidPublisher.js'
+import { androidPublishingConfigured, canPublishAndroid, isAndroidAdminOrigin } from '../../server/androidPublisher.js'
 import { getManagedKeyStoreConfig } from '../../server/androidRedis.js'
 import { readJsonBody } from '../../server/readJsonBody.js'
 
@@ -43,9 +43,12 @@ export default async function handler(request, response) {
       return reply(response, 405, { error: 'Phương thức không được hỗ trợ.' })
     }
 
-    const authorized = canPublishAndroid(request.headers.authorization)
+    const authorized = canPublishAndroid(request.headers)
     if (method === 'GET') {
       return reply(response, 200, present((await readAndroidApps()).apps, authorized))
+    }
+    if (request.headers.origin !== undefined && !isAndroidAdminOrigin(request.headers)) {
+      return reply(response, 403, { error: 'Hãy thực hiện thao tác từ trang API Android của ShopWeb.' })
     }
     if (!androidPublishingConfigured()) return reply(response, 503, { error: 'Chưa cấu hình ANDROID_PUBLISH_TOKEN.' })
     if (!authorized) return reply(response, 401, { error: 'Mã phát hành không hợp lệ.' })

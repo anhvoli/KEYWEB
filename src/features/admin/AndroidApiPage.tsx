@@ -1,9 +1,10 @@
 import { Check, Clipboard, Pencil, Plus, Terminal, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { Link } from 'react-router'
 import type { FormEvent } from 'react'
 import { AdminDialog } from './DeviceDialogs'
-import { AndroidHostedLink, AndroidPublisherAccess } from './AndroidPublisherAccess'
-import { androidApiOnStaticPages, defaultAndroidAppId, maxAndroidLibraryBytes, requestAndroidApps, useAndroidApps, useAndroidPublisher } from './androidApiClient'
+import { AndroidHostedLink } from './AndroidPublisherAccess'
+import { androidApiOnStaticPages, defaultAndroidAppId, maxAndroidLibraryBytes, requestAndroidApps, useAndroidApps } from './androidApiClient'
 import type { AndroidApp, AndroidAppRequest } from './androidApiClient'
 import styles from './AndroidApiPage.module.css'
 import fields from './KeyManagementPage.module.css'
@@ -61,7 +62,6 @@ function AppEditor({ app, busy, error, onClose, onSave }: {
 }
 
 export function AndroidApiPage() {
-  const token = useAndroidPublisher((state) => state.token)
   const { data, setData, error: loadError, refresh } = useAndroidApps()
   const [selectedId, setSelectedId] = useState(defaultAndroidAppId)
   const [editor, setEditor] = useState<'create' | AndroidApp | null>(null)
@@ -71,7 +71,7 @@ export function AndroidApiPage() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [upload, setUpload] = useState<{ appId: string; file: File } | null>(null)
   const app = data?.apps.find(({ appId }) => appId === selectedId) ?? data?.apps[0]
-  const canManage = Boolean(token && data?.authorized)
+  const canManage = data?.authorized === true
   const path = `/api/auth/${app?.appId ?? 'default'}`
   const url = `${androidApiOnStaticPages ? 'https://keyweb-orcin.vercel.app' : window.location.origin}${path}`
   const curlExample = [
@@ -86,7 +86,7 @@ export function AndroidApiPage() {
     setNotice('')
     setError('')
     try {
-      const result = await requestAndroidApps(token, undefined, change)
+      const result = await requestAndroidApps(undefined, change)
       setData(result)
       setNotice(message)
       setSelectedId(change.body.appId)
@@ -120,6 +120,23 @@ export function AndroidApiPage() {
     }
   }
 
+  async function signOut() {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/android-session', { method: 'DELETE', cache: 'no-store' })
+      if (!response.ok) throw new Error('Không đăng xuất được.')
+      const result = await requestAndroidApps()
+      setData(result)
+      setNotice('')
+      setUpload(null)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Không đăng xuất được.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function copyUrl() {
     try {
       await navigator.clipboard.writeText(url)
@@ -133,8 +150,13 @@ export function AndroidApiPage() {
     <div className={workspace.stack}>
       <div className={workspace.pageHeading}>
         <div><h1>API Android</h1><p>Quản lý bản mod, file phát hành và URL xác thực cho Android client.</p></div>
-        {androidApiOnStaticPages ? <AndroidHostedLink /> : canManage && (
-          <button className="button button--primary" type="button" disabled={busy} onClick={() => { setError(''); setEditor('create') }}><Plus size={18} aria-hidden="true" /> Thêm bản mod</button>
+        {androidApiOnStaticPages ? <AndroidHostedLink /> : canManage ? (
+          <div className={fields.actions}>
+            <button className="button button--primary" type="button" disabled={busy} onClick={() => { setError(''); setEditor('create') }}><Plus size={18} aria-hidden="true" /> Thêm bản mod</button>
+            <button className={workspace.rowAction} type="button" disabled={busy} onClick={() => { void signOut() }}>Đăng xuất</button>
+          </div>
+        ) : data?.publishingConfigured && (
+          <Link className="button button--secondary" to="/admin/api-android/dang-nhap">Đăng nhập</Link>
         )}
       </div>
 
@@ -144,7 +166,6 @@ export function AndroidApiPage() {
             <h2 id="android-apps">Bản mod</h2>
             <button className={workspace.rowAction} type="button" disabled={busy} onClick={refresh}>Làm mới</button>
           </div>
-          {data && <AndroidPublisherAccess configured={data.publishingConfigured} />}
           {!editor && (error || loadError) && <p role="alert" className={fields.error}>{error || loadError}</p>}
           {notice && <p role="status" className={fields.notice}>{notice}</p>}
           <div className={workspace.tableScroll}>
