@@ -5,7 +5,8 @@ import { NotFoundPage } from '../pages/NotFoundPage'
 import { AdminLayout } from '../features/admin/AdminLayout'
 import { DevicesPage } from '../features/admin/DevicesPage'
 import { AndroidApiPage } from '../features/admin/AndroidApiPage'
-import { ActivityPage, LicensesPage, PackagesPage } from '../features/admin/ResourcesPages'
+import { ActivityPage, PackagesPage } from '../features/admin/ResourcesPages'
+import { KeyManagementPage } from '../features/admin/KeyManagementPage'
 import { useDocumentTheme } from './useDocumentTheme'
 
 function HomeRedirect() {
@@ -23,7 +24,7 @@ export function App() {
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<DevicesPage />} />
         <Route path="goi" element={<PackagesPage />} />
-        <Route path="khoa" element={<LicensesPage />} />
+        <Route path="khoa" element={<KeyManagementPage />} />
         <Route path="nhat-ky" element={<ActivityPage />} />
         <Route path="api-android" element={<AndroidApiPage />} />
         <Route path="*" element={<NotFoundPage />} />

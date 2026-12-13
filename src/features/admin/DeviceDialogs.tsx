@@ -6,7 +6,7 @@ import type { Device } from './adminData'
 import { useAdminStore } from './useAdminStore'
 import styles from './AdminWorkspace.module.css'
 
-function AdminDialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function AdminDialog({ title, children, onClose, busy = false }: { title: string; children: ReactNode; onClose: () => void; busy?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const openerRef = useRef<HTMLElement | null>(null)
 
@@ -23,10 +23,10 @@ function AdminDialog({ title, children, onClose }: { title: string; children: Re
   }, [])
 
   return (
-    <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="admin-dialog-title" onClose={onClose}>
+    <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="admin-dialog-title" onClose={onClose} onCancel={(event) => { if (busy) event.preventDefault() }}>
       <div className={styles.dialogHeader}>
         <h2 id="admin-dialog-title">{title}</h2>
-        <button className={styles.close} type="button" aria-label="Đóng hộp thoại" onClick={() => dialogRef.current?.close()}><X size={20} aria-hidden="true" /></button>
+        <button className={styles.close} type="button" aria-label="Đóng hộp thoại" disabled={busy} onClick={() => dialogRef.current?.close()}><X size={20} aria-hidden="true" /></button>
       </div>
       {children}
     </dialog>

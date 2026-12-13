@@ -1,4 +1,4 @@
-import { ArrowUpRight, Box, KeyRound } from 'lucide-react'
+import { ArrowUpRight, Box } from 'lucide-react'
 import { Link } from 'react-router'
 import { adminPackageIds, adminPackages, formatAdminTime, licenses } from './adminData'
 import { useAdminStore } from './useAdminStore'
@@ -23,31 +23,6 @@ export function PackagesPage() {
             <Link className={styles.rowAction} to={`/admin?package=${id}`}>Xem thiết bị <ArrowUpRight size={15} aria-hidden="true" /></Link>
           </article>
         ))}
-      </div>
-    </div>
-  )
-}
-
-export function LicensesPage() {
-  const devices = useAdminStore((state) => state.devices)
-
-  return (
-    <div className={styles.stack}>
-      <div className={styles.pageHeading}><div><h1>Khóa giấy phép</h1><p>Xem khóa mẫu, gói công cụ và số thiết bị đã liên kết.</p></div></div>
-      <div className={`${styles.panel} ${styles.tableScroll}`} role="region" aria-label="Bảng khóa giấy phép" tabIndex={0}>
-        <table className={styles.table}>
-          <thead><tr><th scope="col">Khóa mẫu</th><th scope="col">Gói công cụ</th><th scope="col">Thiết bị liên kết</th><th scope="col">Thao tác</th></tr></thead>
-          <tbody>
-            {licenses.map(({ id, packageId }) => (
-              <tr key={id}>
-                <td><span className={styles.licenseName}><KeyRound size={16} aria-hidden="true" /><code>{id}</code></span></td>
-                <td>{adminPackages[packageId].name}</td>
-                <td>{devices.filter(({ licenseId }) => licenseId === id).length}</td>
-                <td><Link className={styles.rowAction} to={`/admin?q=${id}`}>Xem thiết bị <ArrowUpRight size={15} aria-hidden="true" /></Link></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
     </div>
   )

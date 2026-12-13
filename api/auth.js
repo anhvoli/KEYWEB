@@ -8,11 +8,9 @@ const libraryLimit = 3 * 1024 * 1024
 const dayInMs = 86_400_000
 const sha256Pattern = /^[a-f\d]{64}$/i
 const uuidV3Pattern = /^[a-f\d]{8}-[a-f\d]{4}-3[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i
-const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
 
 /** @typedef {import('node:http').IncomingMessage & { body?: unknown }} AuthRequest */
 /** @typedef {import('node:http').ServerResponse} AuthResponse */
-/** @typedef {{ cs: string; expiresAt: number }} License */
 /** @typedef {{ key: string; cs: string }} Credentials */
 /** @typedef {{ status: 'abc'; Lib: string; Dias: string; check: '1' }} AuthSuccess */
 /** @typedef {{ status: 'fail'; reason: string }} AuthFailure */
@@ -100,30 +98,6 @@ async function readCredentials(request) {
   return parseForm(Buffer.concat(chunks, size))
 }
 
-/** @param {string} raw */
-function readLicenses(raw) {
-  const parsed = /** @type {unknown} */ (JSON.parse(raw))
-  if (!Array.isArray(parsed)) throw new Error('License configuration must be an array')
-
-  /** @type {Map<string, License>} */
-  const licenses = new Map()
-  for (const value of /** @type {unknown[]} */ (parsed)) {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid license record')
-    const { keySha256, cs, expiresAt } = /** @type {Record<string, unknown>} */ (value)
-
-    if (typeof keySha256 !== 'string' || !sha256Pattern.test(keySha256)
-      || typeof cs !== 'string' || !uuidV3Pattern.test(cs)
-      || typeof expiresAt !== 'string' || !utcTimestamp.test(expiresAt)) throw new Error('Invalid license fields')
-
-    const hash = keySha256.toLowerCase()
-    const expiration = Date.parse(expiresAt)
-    if (!Number.isFinite(expiration) || licenses.has(hash)) throw new Error('Invalid expiration or duplicate license')
-    licenses.set(hash, { cs: cs.toLowerCase(), expiresAt: expiration })
-  }
-
-  return licenses
-}
-
 async function readLibrary() {
   const url = new URL(process.env.ANDROID_AUTH_LIB_URL ?? '')
   const expectedHash = process.env.ANDROID_AUTH_LIB_SHA256
@@ -160,10 +134,13 @@ export default async function handler(request, response) {
     if (!credentials) return reply(response, 200, { status: 'fail', reason: 'Dữ liệu xác thực không hợp lệ.' })
 
     stage = 'license configuration'
+    const { hasManagedKeyStore, readManagedKeys, readLegacyLicenses } = await import('../server/androidKeys.js')
+    const managesKeys = hasManagedKeyStore()
     const configuredLicenses = process.env.ANDROID_AUTH_LICENSES_JSON
-    if (!configuredLicenses) return reply(response, 200, { status: 'fail', reason: 'Chưa cấu hình dữ liệu xác thực Android.' })
-
-    const license = readLicenses(configuredLicenses).get(sha256(credentials.key))
+    if (!managesKeys && !configuredLicenses) return reply(response, 200, { status: 'fail', reason: 'Chưa cấu hình dữ liệu xác thực Android.' })
+    const keySha256 = sha256(credentials.key)
+    const licenses = managesKeys ? (await readManagedKeys()).keys : readLegacyLicenses(configuredLicenses ?? '[]')
+    const license = licenses.find((item) => item.keySha256 === keySha256)
     if (!license) return reply(response, 200, { status: 'fail', reason: 'Key không hợp lệ.' })
     if (license.expiresAt <= Date.now()) return reply(response, 200, { status: 'fail', reason: 'Key đã hết hạn.' })
     if (license.cs !== credentials.cs) return reply(response, 200, { status: 'fail', reason: 'Key không được liên kết với thiết bị này.' })

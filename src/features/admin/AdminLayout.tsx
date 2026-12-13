@@ -12,7 +12,7 @@ const groups = [
   ] },
   { title: 'Tài nguyên', pages: [
     { label: 'Gói công cụ', path: '/admin/goi', Icon: Boxes },
-    { label: 'Khóa giấy phép', path: '/admin/khoa', Icon: KeyRound },
+    { label: 'Quản lý key', path: '/admin/khoa', Icon: KeyRound },
   ] },
   { title: 'Tích hợp', pages: [
     { label: 'API Android', path: '/admin/api-android', Icon: Smartphone },
@@ -28,6 +28,7 @@ export function AdminLayout() {
   const searchInput = useRef<HTMLInputElement>(null)
   const activePath = pathname.replace(/\/+$/, '')
   const pageTitle = groups.flatMap(({ pages }) => pages).find(({ path }) => path === activePath)?.label ?? 'Quản trị'
+  const showsDemoData = activePath !== '/admin/khoa' && activePath !== '/admin/api-android'
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
@@ -100,7 +101,7 @@ export function AdminLayout() {
           </form>
           <div className={styles.actions}>
             <ThemeSwitcher />
-            <span className={styles.demo}><span aria-hidden="true" /> Dữ liệu mẫu</span>
+            {showsDemoData && <span className={styles.demo}><span aria-hidden="true" /> Dữ liệu mẫu</span>}
           </div>
         </header>
         <main className={styles.main} id="admin-content" tabIndex={-1}><Outlet /></main>

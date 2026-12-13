@@ -76,9 +76,8 @@
 .table td small { margin-top: 1px; color: var(--muted); font-size: .69rem; }
 .table code { color: var(--muted); white-space: nowrap; font-size: .74rem; }
 .table td.empty { padding: 21px 10px; text-align: center; color: var(--muted); }
-.deviceName, .licenseName { display: flex; align-items: center; gap: 7px; }
+.deviceName { display: flex; align-items: center; gap: 7px; }
 .deviceName > span { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 6px; background: var(--surface-raised); color: var(--accent); }
-.licenseName svg { color: var(--accent); }
 .nowrap { white-space: nowrap; }
 .rowAction { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); white-space: nowrap; font-size: .75rem; font-weight: 800; }
 .rowAction:hover { border-color: var(--accent); color: var(--accent); }

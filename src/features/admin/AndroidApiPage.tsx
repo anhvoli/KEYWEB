@@ -44,7 +44,7 @@ export function AndroidApiPage() {
       <section className={workspace.panel} aria-labelledby="android-config">
         <div className={workspace.panelHeader}><h2 id="android-config">Cấu hình máy chủ</h2></div>
         <dl className={styles.fields}>
-          <div><dt><code>ANDROID_AUTH_LICENSES_JSON</code></dt><dd>Danh sách bản ghi với <code>keySha256</code>, <code>cs</code> đã liên kết và <code>expiresAt</code> theo UTC.</dd></div>
+          <div><dt><code>ANDROID_AUTH_LICENSES_JSON</code></dt><dd>Danh sách key cũ, nhập một lần khi khởi tạo kho Redis. Quản lý key mới trong Admin.</dd></div>
           <div><dt><code>ANDROID_AUTH_LIB_URL</code></dt><dd>URL HTTPS tải thư viện <code>.so</code> arm64-v8a, tối đa 3 MiB.</dd></div>
           <div><dt><code>ANDROID_AUTH_LIB_SHA256</code></dt><dd>Mã SHA-256 của tệp thư viện gốc.</dd></div>
           <div><dt><code>ANDROID_AUTH_LIB_TOKEN</code></dt><dd>Token tùy chọn để đọc thư viện từ kho tệp riêng.</dd></div>
